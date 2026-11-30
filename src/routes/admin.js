@@ -779,23 +779,39 @@ router.get('/admin/candidatos/:id/informe-entrevista', requireAdmin, (req, res, 
 
 router.post('/admin/candidatos/:id/informe-entrevista', requireAdmin, sameOrigin, wrap(async (req, res) => {
   const candidate = getCandidate(Number(req.params.id));
-  if (!candidate) return res.status(404).json({ error: 'Candidato no encontrado' });
+  if (!candidate) return res.status(404).json({ ok: false, error: 'Candidato no encontrado' });
 
-  const report = req.body?.report ?? {};
+  let report = req.body?.report;
+  if (typeof report === 'string') {
+    try {
+      report = JSON.parse(report);
+    } catch {
+      report = null;
+    }
+  }
+  if (!report || typeof report !== 'object') {
+    return res.status(400).json({ ok: false, error: 'Datos de informe inválidos' });
+  }
+
+  const savedAt = nowIso();
+  report.updated_at = savedAt;
   const jsonStr = JSON.stringify(report);
   const userLabel = req.admin?.userName || 'Yohita';
 
-  q.run('UPDATE candidates SET interview_report_json = ?, draft_data_json = ?, updated_at = ? WHERE id = ?', jsonStr, jsonStr, nowIso(), candidate.id);
+  q.run('UPDATE candidates SET interview_report_json = ?, draft_data_json = ?, updated_at = ? WHERE id = ?', jsonStr, jsonStr, savedAt, candidate.id);
   audit({ candidateId: candidate.id, event: 'interview_report_updated', detail: `Informe de entrevista actualizado por ${userLabel}`, req });
 
   try {
     await renderCandidatePdf(candidate.id, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
+    if (getRequests(candidate.id).some((r) => r.signature)) {
+      await renderCandidatePdf(candidate.id, { persist: true, type: 'cover_signed', req, event: 'pdf_signed_regenerated' });
+    }
   } catch (err) {
     console.warn('[admin] no se pudo regenerar el PDF tras actualizar informe:', err.message);
   }
 
   scheduleCloudSync();
-  res.json({ ok: true });
+  res.json({ ok: true, updatedAt: savedAt });
 }));
 
 router.post(
@@ -1276,6 +1292,14 @@ router.post(
       candidate.id,
     );
     audit({ candidateId: candidate.id, event: 'cv_attached', detail: `CV adjuntado sin sobrescribir datos: ${req.file.originalname}`, req });
+    try {
+      await renderCandidatePdf(candidate.id, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
+      if (getRequests(candidate.id).some((r) => r.signature)) {
+        await renderCandidatePdf(candidate.id, { persist: true, type: 'cover_signed', req, event: 'pdf_signed_regenerated' });
+      }
+    } catch (err) {
+      console.warn('[admin] no se pudo regenerar el PDF tras adjuntar CV:', err.message);
+    }
     scheduleCloudSync();
     return res.redirect(`/admin/candidatos/${candidate.id}?ok=cv-subido`);
   }),
@@ -1300,15 +1324,10 @@ router.get(
   wrap(async (req, res) => {
     const candidate = getCandidate(Number(req.params.id));
     if (!candidate) return res.status(404).end();
-    const stored = latestDocument(candidate.id, 'cover_signed');
-    if (stored && fs.existsSync(stored.file_path)) {
-      fileHeaders(res, { type: 'application/pdf', disposition: `attachment; filename="${signedPdfName(candidate)}"` });
-      if (stored.sha256) res.set('X-Document-SHA256', stored.sha256);
-      return res.sendFile(stored.file_path);
-    }
     const requests = getRequests(candidate.id);
     if (!requests.some((r) => r.signature)) return res.status(404).send('Todavía no hay firmas.');
-    const { bytes, hash } = await renderCandidatePdf(candidate.id, { persist: true, type: 'cover_signed', req, event: 'pdf_signed_generated' });
+    // Siempre renderiza en vivo con los últimos datos de informe/competencias/CV y firmas en SQLite
+    const { bytes, hash } = await renderCandidatePdf(candidate.id);
     fileHeaders(res, { type: 'application/pdf', disposition: `attachment; filename="${signedPdfName(candidate)}"` });
     res.set('X-Document-SHA256', hash);
     return res.send(Buffer.from(bytes));

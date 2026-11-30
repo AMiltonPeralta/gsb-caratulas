@@ -196,20 +196,36 @@
           <% if (f.clarifications) { %><p style="margin:4px 0;font-size:12px"><b>Aclaraciones:</b> <%= f.clarifications %></p><% } %>
         </div>
 
-        <% if (Object.keys(comps).length) { %>
+        <%
+          const COMP_TITLES = {
+            C1: 'Orientación al Cliente — Todos somos ATC',
+            C2: 'Dinamismo y Ejecución',
+            C3: 'Adaptabilidad y Flexibilidad',
+            C4: 'Orientación a la Rentabilidad',
+            C5: 'Criterio Profesional',
+            E1: 'Comunicación e Influencia',
+            E2: 'Negociación',
+            E3: 'Planificación y Organización',
+            E4: 'Resolución y Pensamiento Lateral',
+            E5: 'Eficiencia Tecnológica',
+            L1: 'Gestión y Desarrollo de Personas',
+            L2: 'Toma de Decisiones Basada en Datos',
+            L3: 'Gestión del Cambio y Pensamiento Estratégico'
+          };
+          const evalComps = Object.entries(comps).filter(([_, c]) => c && ((c.answer && String(c.answer).trim()) || (c.grade && c.grade !== 'PV')));
+        %>
+        <% if (evalComps.length) { %>
           <div style="margin-bottom:14px">
             <h3 style="font-size:12px;color:#C8102E;text-transform:uppercase;margin:0 0 8px">Competencias evaluadas</h3>
             <div style="display:grid;gap:8px">
-              <% Object.entries(comps).forEach(([k, c]) => { %>
-                <% if (c.answer && c.answer.trim()) { %>
-                  <div style="border-left:3px solid #C8102E;background:#f9fafb;padding:8px 12px;border-radius:0 6px 6px 0">
-                    <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700">
-                      <span><%= k %></span>
-                      <span class="pill pill--plain"><%= c.grade || 'PV' %></span>
-                    </div>
-                    <div style="font-size:11.5px;color:var(--text);margin-top:4px"><%= c.answer %></div>
+              <% evalComps.forEach(([k, c]) => { %>
+                <div style="border-left:3px solid #C8102E;background:#f9fafb;padding:8px 12px;border-radius:0 6px 6px 0">
+                  <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700">
+                    <span><%= k %><%= COMP_TITLES[k] ? ` · ${COMP_TITLES[k]}` : '' %></span>
+                    <span class="pill pill--plain">Grado <%= c.grade || 'PV' %></span>
                   </div>
-                <% } %>
+                  <div style="font-size:11.5px;color:var(--text);margin-top:4px"><%= (c.answer && String(c.answer).trim()) ? c.answer : 'Competencia evaluada en entrevista.' %></div>
+                </div>
               <% }) %>
             </div>
           </div>

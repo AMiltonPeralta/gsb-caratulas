@@ -887,27 +887,44 @@ function drawAnexo(layout, candidate, template) {
   }
 }
 
+const COMP_NAMES = {
+  C1: 'Orientación al Cliente — Todos somos ATC',
+  C2: 'Dinamismo y Ejecución',
+  C3: 'Adaptabilidad y Flexibilidad',
+  C4: 'Orientación a la Rentabilidad',
+  C5: 'Criterio Profesional',
+  E1: 'Comunicación e Influencia',
+  E2: 'Negociación',
+  E3: 'Planificación y Organización',
+  E4: 'Resolución y Pensamiento Lateral',
+  E5: 'Eficiencia Tecnológica',
+  L1: 'Gestión y Desarrollo de Personas',
+  L2: 'Toma de Decisiones Basada en Datos',
+  L3: 'Gestión del Cambio y Pensamiento Estratégico',
+};
+
 function drawInterviewReport(layout, candidate) {
   let report = null;
-  if (candidate.interview_report_json) {
+  const rawJson = candidate.interview_report_json || candidate.draft_data_json;
+  if (rawJson) {
     try {
-      report = JSON.parse(candidate.interview_report_json);
+      report = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
     } catch {
       report = null;
     }
   }
-  if (!report || !report.fields) return;
+  if (!report || (!report.fields && !report.comps)) return;
 
-  const f = report.fields;
+  const f = report.fields || report;
   const comps = report.comps || {};
 
   layout.newPage();
   layout.runningHeader();
-  const { page, bold, font } = layout;
+  const { bold, font } = layout;
   const top = layout.y;
 
-  page.drawRectangle({ x: MARGIN, y: top - 20, width: CONTENT_W, height: 20, color: RED });
-  page.drawText('INFORME DE ENTREVISTA · MODELO DE TALENTO GSB', {
+  layout.page.drawRectangle({ x: MARGIN, y: top - 20, width: CONTENT_W, height: 20, color: RED });
+  layout.page.drawText('INFORME DE ENTREVISTA · MODELO DE TALENTO GSB', {
     x: MARGIN + 10,
     y: top - 13.4,
     size: 8.3,
@@ -916,18 +933,22 @@ function drawInterviewReport(layout, candidate) {
   });
   layout.y = top - 32;
 
+  const fitDisplay = String(f.fitNA) === 'true' && !f.fitResult ? 'N/A' : (f.fitResult || (String(f.fitNA) === 'true' ? 'N/A' : '—'));
+  const testDisplay = String(f.testNA) === 'true' ? 'N/A' : (f.testResult && String(f.testResult) !== '0' ? `${f.testResult}/100` : (f.testResult === '0' ? '0/100' : '—'));
+
   // Cabecera de datos
   const idRows = [
     [['Candidato', f.name || candidate.full_name], ['Empresa', f.company || 'Grúas San Blas'], ['Función', f.function || candidate.job_function || '—']],
     [['Sucursal', f.branch || candidate.branch || '—'], ['Sector / Área', `${f.sector || '—'} · ${f.area || '—'}`], ['Fecha/Hora', `${f.date || '—'} ${f.time || ''}`]],
     [['Entrevistador', f.interviewer || '—'], ['Fuente', f.source || '—'], ['Educación', `${f.education || '—'} ${f.educationDetail || ''}`]],
-    [['Transporte / Traslado', `${f.transport || '—'} (${f.commute || '—'})`], ['Pretensión / Disp.', `${f.salary || '—'} · ${f.availability || '—'}`], ['Fit Cultural / Técnica', `${f.fitNA === 'true' ? 'N/A' : (f.fitResult || '—')} · ${f.testNA === 'true' ? 'N/A' : (f.testResult ? `${f.testResult}/100` : '—')}`]],
+    [['Transporte / Traslado', `${f.transport || '—'} (${f.commute || '—'})`], ['Pretensión / Disp.', `${f.salary || '—'} · ${f.availability || '—'}`], ['Fit Cultural / Técnica', `${fitDisplay} · ${testDisplay}`]],
   ];
 
   const colW = (CONTENT_W - 16) / 3;
   for (const row of idRows) {
+    layout.ensure(26);
     row.forEach((item, idx) => {
-      drawField(page, {
+      drawField(layout.page, {
         x: MARGIN + idx * (colW + 8),
         y: layout.y,
         w: colW,
@@ -935,82 +956,140 @@ function drawInterviewReport(layout, candidate) {
         value: item[1],
       });
     });
-    layout.y -= 26;
+    layout.y -= 24;
   }
 
   // Ajuste técnico, excluyentes y aclaraciones
+  layout.ensure(24);
   layout.y -= 4;
-  page.drawText('AJUSTE TÉCNICO Y RESULTADOS', { x: MARGIN, y: layout.y, size: 7.2, font: bold, color: RED });
-  layout.y -= 12;
+  layout.page.drawText('AJUSTE TÉCNICO Y RESULTADOS', { x: MARGIN, y: layout.y, size: 7.4, font: bold, color: RED });
+  layout.y -= 11;
 
   const techItems = [
     ['Requisitos excluyentes', f.requirements],
     ['Conocimientos técnicos', f.technical],
     ['Resultados / aporte', f.results],
     ['Aclaraciones', f.clarifications],
-  ].filter(i => i[1]);
+  ].filter((i) => i[1] && String(i[1]).trim());
 
   for (const item of techItems) {
-    const textLines = wrap(`${item[0]}: ${item[1]}`, font, 7.5, CONTENT_W);
-    for (const tl of textLines.slice(0, 2)) {
-      page.drawText(tl, { x: MARGIN, y: layout.y, size: 7.5, font, color: INK });
-      layout.y -= 10;
+    const textLines = wrap(`${item[0]}: ${item[1]}`, font, 7.3, CONTENT_W).slice(0, 3);
+    for (const tl of textLines) {
+      layout.ensure(12);
+      layout.page.drawText(tl, { x: MARGIN, y: layout.y, size: 7.3, font, color: INK });
+      layout.y -= 9.8;
     }
+    layout.y -= 1.5;
   }
 
   // Competencias evaluadas
+  layout.ensure(28);
   layout.y -= 4;
-  page.drawText('COMPETENCIAS EVALUADAS', { x: MARGIN, y: layout.y, size: 7.2, font: bold, color: RED });
+  layout.page.drawText('COMPETENCIAS EVALUADAS', { x: MARGIN, y: layout.y, size: 7.4, font: bold, color: RED });
   layout.y -= 12;
 
-  const compEntries = Object.entries(comps).filter(([_, c]) => c && ((c.answer && c.answer.trim()) || (c.grade && c.grade !== 'PV')));
+  const compEntries = Object.entries(comps).filter(
+    ([_, c]) => c && ((c.answer && String(c.answer).trim()) || (c.grade && c.grade !== 'PV')),
+  );
   if (compEntries.length) {
-    for (const [k, c] of compEntries.slice(0, 11)) {
-      layout.ensure(16);
+    for (const [k, c] of compEntries) {
       const g = c.grade || 'PV';
-      const label = `${k} [${g}]: `;
-      const ans = fit(c.answer && c.answer.trim() ? c.answer : 'Evaluada (sin observaciones)', layout.font, 7.2, CONTENT_W - 48);
-      layout.page.drawText(label, { x: MARGIN, y: layout.y, size: 7.2, font: layout.bold, color: INK });
-      layout.page.drawText(ans, { x: MARGIN + 44, y: layout.y, size: 7.2, font: layout.font, color: MUTED });
-      layout.y -= 11;
+      const compTitle = COMP_NAMES[k] ? `${k} · ${COMP_NAMES[k]}` : k;
+      const headerText = sanitize(`${compTitle}  —  Grado: ${g}`);
+      const rawAns = c.answer && String(c.answer).trim() ? String(c.answer).trim() : 'Competencia evaluada en entrevista.';
+      const ansLines = wrap(rawAns, font, 7.2, CONTENT_W - 14).slice(0, 4);
+      const blockH = 12 + ansLines.length * 9.5 + 5;
+
+      layout.ensure(blockH + 4);
+      layout.page.drawRectangle({
+        x: MARGIN,
+        y: layout.y - blockH + 7,
+        width: CONTENT_W,
+        height: blockH,
+        color: rgb(0.985, 0.986, 0.99),
+        borderColor: HAIR,
+        borderWidth: 0.5,
+      });
+      layout.page.drawLine({
+        start: { x: MARGIN, y: layout.y + 7 },
+        end: { x: MARGIN, y: layout.y - blockH + 7 },
+        thickness: 2,
+        color: RED,
+      });
+      layout.page.drawText(fit(headerText, bold, 7.3, CONTENT_W - 14), {
+        x: MARGIN + 7,
+        y: layout.y - 2,
+        size: 7.3,
+        font: bold,
+        color: INK,
+      });
+      ansLines.forEach((line, idx) => {
+        layout.page.drawText(line, {
+          x: MARGIN + 7,
+          y: layout.y - 12 - idx * 9.5,
+          size: 7.2,
+          font,
+          color: MUTED,
+        });
+      });
+      layout.y -= blockH + 4;
     }
   } else {
-    layout.page.drawText('Sin competencias registradas con respuesta.', { x: MARGIN, y: layout.y, size: 7.2, font: layout.font, color: MUTED });
-    layout.y -= 11;
+    layout.page.drawText('Sin competencias registradas en el informe.', { x: MARGIN, y: layout.y, size: 7.2, font, color: MUTED });
+    layout.y -= 12;
   }
 
   // Síntesis y resultado final
+  layout.ensure(36);
   layout.y -= 4;
-  page.drawText('SÍNTESIS Y DECISIÓN', { x: MARGIN, y: layout.y, size: 7.2, font: bold, color: RED });
-  layout.y -= 12;
+  layout.page.drawText('SÍNTESIS Y DECISIÓN', { x: MARGIN, y: layout.y, size: 7.4, font: bold, color: RED });
+  layout.y -= 11;
 
-  if (f.strengths) {
-    page.drawText(`Fortalezas: ${fit(f.strengths, font, 7.2, CONTENT_W - 60)}`, { x: MARGIN, y: layout.y, size: 7.2, font, color: INK });
-    layout.y -= 10;
-  }
-  if (f.risks) {
-    page.drawText(`Oportunidades de mejora: ${fit(f.risks, font, 7.2, CONTENT_W - 110)}`, { x: MARGIN, y: layout.y, size: 7.2, font, color: INK });
-    layout.y -= 10;
-  }
-  if (f.digital) {
-    page.drawText(`Mentalidad digital / IA: ${fit(f.digital, font, 7.2, CONTENT_W - 105)}`, { x: MARGIN, y: layout.y, size: 7.2, font, color: INK });
-    layout.y -= 10;
-  }
-  if (f.autonomy) {
-    page.drawText(`Autonomía / productividad: ${fit(f.autonomy, font, 7.2, CONTENT_W - 115)}`, { x: MARGIN, y: layout.y, size: 7.2, font, color: INK });
-    layout.y -= 10;
+  const synthItems = [
+    ['Fortalezas', f.strengths],
+    ['Oportunidades de mejora', f.risks],
+    ['Mentalidad digital / IA', f.digital],
+    ['Autonomía / productividad', f.autonomy],
+  ].filter((i) => i[1] && String(i[1]).trim());
+
+  for (const [label, textVal] of synthItems) {
+    const lines = wrap(`${label}: ${textVal}`, font, 7.2, CONTENT_W).slice(0, 3);
+    for (const line of lines) {
+      layout.ensure(12);
+      layout.page.drawText(line, { x: MARGIN, y: layout.y, size: 7.2, font, color: INK });
+      layout.y -= 9.6;
+    }
+    layout.y -= 1.5;
   }
 
+  const conclusionLines = wrap(
+    `Resultado: ${f.decision || 'Pendiente'}  ·  ${f.conclusion || 'Sin conclusión registrada.'}`,
+    bold,
+    7.4,
+    CONTENT_W - 16,
+  ).slice(0, 3);
+  const resBoxH = 10 + conclusionLines.length * 10;
+  layout.ensure(resBoxH + 8);
   layout.y -= 4;
-  page.drawRectangle({ x: MARGIN, y: layout.y - 20, width: CONTENT_W, height: 20, color: FIELD_BG, borderColor: LINE, borderWidth: 0.8 });
-  page.drawText(`Resultado: ${sanitize(f.decision || 'Pendiente')}  ·  ${fit(f.conclusion || 'Sin conclusión registrada.', font, 7.5, CONTENT_W - 100)}`, {
-    x: MARGIN + 8,
-    y: layout.y - 13,
-    size: 7.5,
-    font: bold,
-    color: INK,
+  layout.page.drawRectangle({
+    x: MARGIN,
+    y: layout.y - resBoxH,
+    width: CONTENT_W,
+    height: resBoxH,
+    color: FIELD_BG,
+    borderColor: LINE,
+    borderWidth: 0.8,
   });
-  layout.y -= 26;
+  conclusionLines.forEach((line, idx) => {
+    layout.page.drawText(line, {
+      x: MARGIN + 8,
+      y: layout.y - 12 - idx * 10,
+      size: 7.4,
+      font: idx === 0 ? bold : font,
+      color: INK,
+    });
+  });
+  layout.y -= resBoxH + 8;
 }
 
 function attachCv(pdf, candidate, width, height) {

@@ -420,9 +420,17 @@ router.get('/f/:token/cv', (req, res, next) => {
     const request = getRequestByToken(String(req.params.token).slice(0, 120));
     if (linkBlocked(request)) return res.status(410).send('Este link ya no está disponible.');
     const candidate = getCandidate(request.candidate_id);
-    if (!candidate?.cv_file_path || !fs.existsSync(candidate.cv_file_path)) return res.status(404).send('CV no disponible');
+    if (!candidate) return res.status(404).send('CV no disponible');
+    const mime = candidate.cv_mime || 'application/pdf';
+    const ext = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'pdf';
+    if (candidate.cv_file_data) {
+      audit({ candidateId: candidate.id, requestId: request.id, event: 'cv_viewed', req });
+      fileHeaders(res, { type: mime, disposition: `inline; filename="cv-${candidate.id}.${ext}"` });
+      return res.send(Buffer.from(candidate.cv_file_data, 'base64'));
+    }
+    if (!candidate.cv_file_path || !fs.existsSync(candidate.cv_file_path)) return res.status(404).send('CV no disponible');
     audit({ candidateId: candidate.id, requestId: request.id, event: 'cv_viewed', req });
-    fileHeaders(res, { type: 'application/pdf', disposition: `inline; filename="cv-${candidate.id}.pdf"` });
+    fileHeaders(res, { type: mime, disposition: `inline; filename="cv-${candidate.id}.${ext}"` });
     return res.sendFile(candidate.cv_file_path);
   } catch (err) {
     return next(err);
@@ -443,18 +451,20 @@ router.get('/f/:token/caratula.pdf', async (req, res, next) => {
   }
 });
 
-router.get('/f/:token/firmado.pdf', (req, res, next) => {
+router.get('/f/:token/firmado.pdf', async (req, res, next) => {
   try {
     const request = getRequestByToken(String(req.params.token).slice(0, 120));
     if (linkBlocked(request)) return res.status(410).send('Este link ya no está disponible.');
     const candidate = getCandidate(request.candidate_id);
-    const doc = latestDocument(candidate.id, 'cover_signed');
-    if (!doc || !fs.existsSync(doc.file_path)) {
+    if (!candidate) return res.status(404).send('Todavía no hay un PDF firmado para este candidato.');
+    const requests = getRequests(candidate.id);
+    if (!requests.some((r) => r.signature)) {
       return res.status(404).send('Todavía no hay un PDF firmado para este candidato.');
     }
+    const { bytes, hash } = await renderCandidatePdf(candidate.id);
     fileHeaders(res, { type: 'application/pdf', disposition: `attachment; filename="${signedPdfName(candidate)}"` });
-    if (doc.sha256) res.set('X-Document-SHA256', doc.sha256);
-    return res.sendFile(doc.file_path);
+    res.set('X-Document-SHA256', hash);
+    return res.send(Buffer.from(bytes));
   } catch (err) {
     return next(err);
   }
@@ -470,7 +480,12 @@ router.get('/f/:token/firma/:signatureId.png', (req, res, next) => {
       Number(req.params.signatureId),
       request.candidate_id,
     );
-    if (!signature || !fs.existsSync(signature.signature_image_path)) return res.status(404).end();
+    if (!signature) return res.status(404).end();
+    if (signature.signature_image_data) {
+      fileHeaders(res, { type: 'image/png' });
+      return res.send(Buffer.from(signature.signature_image_data, 'base64'));
+    }
+    if (!signature.signature_image_path || !fs.existsSync(signature.signature_image_path)) return res.status(404).end();
     fileHeaders(res, { type: 'image/png' });
     return res.sendFile(signature.signature_image_path);
   } catch (err) {

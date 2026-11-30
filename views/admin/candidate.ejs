@@ -28,6 +28,7 @@
       <% if (ok === 'rechazado') { %>Este candidato fue rechazado por el Directorio: no se pueden generar ni reactivar links, ni editar la carátula.<% } %>
       <% if (ok === 'cv-subido') { %>CV adjuntado correctamente. Todos los datos que ya cargaste en la carátula y el informe se mantuvieron intactos.<% } %>
       <% if (ok === 'cv-invalido') { %>El archivo del CV tiene que ser un PDF, JPG o PNG válido.<% } %>
+      <% if (ok === 'informe') { %>Informe de entrevista y competencias guardados correctamente. Ya están incluidos en el PDF.<% } %>
     </div>
   <% } %>
   <% if (typeof aviso !== 'undefined' && aviso === 'revisar') { %>

@@ -51,6 +51,7 @@
 .ireport .muted{color:#657080}
 .ireport .footer{font-size:8px;margin-top:7px;border-top:1px solid #cfd4dd;padding-top:5px}
 .ireport .summary{padding:6px;background:#f6f7f8;white-space:pre-wrap;overflow-wrap:anywhere}
+.interview-sticky-bar{position:sticky;bottom:0;left:0;right:0;background:rgba(255,255,255,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,0.08);padding:10px 16px;z-index:99;margin-top:16px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
 
 @media(max-width:850px){
   .interview-layout{grid-template-columns:1fr}
@@ -202,14 +203,14 @@
                     <option <%= (f.fitResult || candidate.cultural_fit) === fit ? 'selected' : '' %>><%= fit %></option>
                   <% }) %>
                 </select>
-                <label class="icheckline"><input type="checkbox" data-field="fitNA" style="width:16px" <%= f.fitNA ? 'checked' : '' %>>N/A</label>
+                <label class="icheckline"><input type="checkbox" data-field="fitNA" style="width:16px" <%= String(f.fitNA) === 'true' ? 'checked' : '' %>>N/A</label>
               </div>
             </div>
             <div>
               <label>Resultado Prueba técnica</label>
               <div class="irow">
                 <input data-field="testResult" type="number" min="0" max="100" step="0.01" value="<%= f.testResult || candidate.technical_test || '' %>" placeholder="Valor (0-100)">
-                <label class="icheckline"><input type="checkbox" data-field="testNA" style="width:16px" <%= f.testNA ? 'checked' : '' %>>N/A</label>
+                <label class="icheckline"><input type="checkbox" data-field="testNA" style="width:16px" <%= String(f.testNA) === 'true' ? 'checked' : '' %>>N/A</label>
               </div>
             </div>
             <div class="ifull">
@@ -252,6 +253,15 @@
           <label style="margin-top:10px">Conclusión ejecutiva (3 a 4 líneas)</label>
           <textarea data-field="conclusion" placeholder="Fundamento objetivo para el responsable de la vacante"><%= f.conclusion || '' %></textarea>
         </section>
+
+        <div class="interview-sticky-bar">
+          <span id="save-status-bottom" class="tiny" style="font-size:12px;font-weight:700;color:#16a34a">✓ Guardado automático activo</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button class="btn btn--ghost btn--sm" type="button" id="btn-view-pdf">Ver PDF actualizado</button>
+            <button class="btn btn--soft btn--sm" type="button" id="btn-save-report-bottom">Guardar cambios</button>
+            <button class="btn btn--primary btn--sm" type="button" id="btn-save-and-back" style="background:#0f172a;color:#fff;font-weight:700">Guardar y finalizar</button>
+          </div>
+        </div>
       </div>
 
       <!-- VISTA PREVIA A4 -->
@@ -268,7 +278,17 @@
 
 <script nonce="<%= cspNonce %>">
 const CANDIDATE_ID = <%= candidate.id %>;
-let INITIAL_DATA = <%- JSON.stringify(interviewData || {}) %>;
+let INITIAL_DATA = <%- JSON.stringify(interviewData || {}).replace(/</g, '\\u003c') %>;
+const CANDIDATE_DEFAULTS = <%- JSON.stringify({
+  name: candidate.full_name || '',
+  company: 'Grúas San Blas',
+  source: sources[0] || '',
+  branch: candidate.branch || '',
+  function: candidate.job_function || candidate.position || '',
+  sector: candidate.sector || '',
+  area: candidate.area || 'Marketing',
+  decision: ''
+}).replace(/</g, '\\u003c') %>;
 
 const AREAS={'Ventas / ATC / Rental / MaquinAr':['E2','E1'],'Oficina Técnica':['E4','E5'],'Depósito y Logística':['E3','E5'],'Administración':['E3','E5'],'Sistemas':['E5','E4'],'Recursos Humanos':['E1','E3'],'Marketing':['E1','E5'],'Servicios Generales':['E3','E4'],'Dirección':['E2','E4'],'Capacitación':['E1','E3']};
 const NOMINA_BRANCHES=['AÑELO','BUENOS AIRES','CASA CENTRAL','CENTENARIO','CHACO','CHACO - RESISTENCIA','COMODORO RIVADAVIA','CÓRDOBA','ENTRE RÍOS','JUJUY','MAQUINAR','MENDOZA','MIELES','MISIONES','LA PLATA','ROSARIO','SAN JUAN'];
@@ -292,31 +312,52 @@ L3:{name:'Gestión del Cambio y Pensamiento Estratégico',questions:['Relatá un
 };
 
 // Normalizar datos iniciales provistos por el servidor
-const initialFields = Object.assign({
-  name: '<%= candidate.full_name %>',
-  company: 'Grúas San Blas',
-  source: '<%= sources[0] || "" %>',
-  branch: '<%= candidate.branch || "" %>',
-  function: '<%= candidate.job_function || candidate.position || "" %>',
-  sector: '<%= candidate.sector || "" %>',
-  area: '<%= candidate.area || "Marketing" %>',
-  decision: ''
-}, INITIAL_DATA.fields || INITIAL_DATA || {});
+const initialFields = Object.assign({}, CANDIDATE_DEFAULTS, INITIAL_DATA.fields || INITIAL_DATA || {});
+
+// Normalizar área sin distinguir mayúsculas/minúsculas para que coincida siempre con las claves de AREAS
+const matchedAreaKey = Object.keys(AREAS).find(k => k.toLowerCase() === String(initialFields.area || '').trim().toLowerCase());
+if (matchedAreaKey) {
+  initialFields.area = matchedAreaKey;
+} else if (!AREAS[initialFields.area]) {
+  initialFields.area = 'Marketing';
+}
 
 let S = {
   fields: initialFields,
-  comps: INITIAL_DATA.comps || {},
-  leader: Boolean(INITIAL_DATA.leader || (INITIAL_DATA.fields && INITIAL_DATA.fields.leader))
+  comps: Object.assign({}, INITIAL_DATA.comps || {}),
+  leader: Boolean(INITIAL_DATA.leader || (INITIAL_DATA.fields && INITIAL_DATA.fields.leader)),
+  updated_at: INITIAL_DATA.updated_at || null
 };
 
-// Restaurar borrador de localStorage si existe
+// Restaurar borrador de localStorage SOLO si es más reciente que lo guardado en el servidor
+// y sin pisar nunca una competencia cargada en el servidor con una vacía local.
 try {
   const localSaved = localStorage.getItem('gsb_interview_' + CANDIDATE_ID);
   if (localSaved) {
     const parsed = JSON.parse(localSaved);
-    if (parsed) {
-      if (parsed.fields) Object.assign(S.fields, parsed.fields);
-      if (parsed.comps) Object.assign(S.comps, parsed.comps);
+    const serverTs = INITIAL_DATA.updated_at ? Date.parse(INITIAL_DATA.updated_at) : 0;
+    const localTs = parsed && parsed.updated_at ? Date.parse(parsed.updated_at) : 0;
+    if (parsed && (!serverTs || localTs > serverTs)) {
+      if (parsed.fields) {
+        Object.entries(parsed.fields).forEach(([fk, fv]) => {
+          if (fv !== undefined && fv !== null && fv !== '') S.fields[fk] = fv;
+        });
+      }
+      if (parsed.comps && typeof parsed.comps === 'object') {
+        Object.entries(parsed.comps).forEach(([ck, cv]) => {
+          if (!cv || typeof cv !== 'object') return;
+          const existing = S.comps[ck] || { choice: 0, answer: '', grade: 'PV' };
+          const hasLocalAnswer = Boolean(cv.answer && String(cv.answer).trim());
+          const hasLocalGrade = Boolean(cv.grade && cv.grade !== 'PV');
+          if (hasLocalAnswer || hasLocalGrade) {
+            S.comps[ck] = {
+              choice: typeof cv.choice === 'number' ? cv.choice : existing.choice,
+              answer: hasLocalAnswer ? cv.answer : existing.answer,
+              grade: hasLocalGrade ? cv.grade : existing.grade
+            };
+          }
+        });
+      }
       if (typeof parsed.leader !== 'undefined') S.leader = Boolean(parsed.leader);
     }
   }
@@ -325,8 +366,40 @@ try {
 const esc = x => String(x ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const val = k => S.fields[k] || '';
 const out = (k, fallback = '—') => esc(val(k) || fallback);
-const allKeys = () => ['C1','C2','C3','C4','C5', ...(AREAS[val('area')] || AREAS.Marketing), ...(S.leader ? ['L1','L2','L3'] : [])];
+const resolveAreaComps = () => {
+  const areaVal = String(val('area') || '').trim();
+  if (AREAS[areaVal]) return AREAS[areaVal];
+  const found = Object.keys(AREAS).find(k => k.toLowerCase() === areaVal.toLowerCase());
+  return found ? AREAS[found] : AREAS.Marketing;
+};
+const allKeys = () => ['C1','C2','C3','C4','C5', ...resolveAreaComps(), ...(S.leader ? ['L1','L2','L3'] : [])];
 const data = k => S.comps[k] || (S.comps[k] = { choice: 0, answer: '', grade: 'PV' });
+
+function setStatusHtml(html) {
+  const topEl = document.getElementById('save-status');
+  const botEl = document.getElementById('save-status-bottom');
+  if (topEl) topEl.innerHTML = html;
+  if (botEl) botEl.innerHTML = html;
+}
+
+// Lee directamente del DOM todos los campos y competencias visibles antes de cada guardado
+function collectStateFromDom() {
+  document.querySelectorAll('[data-field]').forEach(el => {
+    const k = el.dataset.field;
+    if (!k) return;
+    S.fields[k] = el.type === 'checkbox' ? String(el.checked) : el.value;
+  });
+  const leaderEl = document.getElementById('i-leader');
+  if (leaderEl) S.leader = Boolean(leaderEl.checked);
+  document.querySelectorAll('textarea[data-comp]').forEach(ta => {
+    const k = ta.dataset.comp;
+    if (k) data(k).answer = ta.value;
+  });
+  document.querySelectorAll('select[data-comp]').forEach(sel => {
+    const k = sel.dataset.comp;
+    if (k) data(k).grade = sel.value;
+  });
+}
 
 function fillSelect(id, options, current) {
   const el = document.getElementById(id);
@@ -335,21 +408,24 @@ function fillSelect(id, options, current) {
 }
 
 let autoSaveTimer = null;
+let retrySaveTimer = null;
+let isDirty = false;
+let activeSavePromise = null;
+
 function triggerAutoSave() {
+  isDirty = true;
+  collectStateFromDom();
   try {
     S.updated_at = new Date().toISOString();
     localStorage.setItem('gsb_interview_' + CANDIDATE_ID, JSON.stringify(S));
   } catch (e) {}
 
-  const statusEl = document.getElementById('save-status');
-  if (statusEl) {
-    statusEl.innerHTML = '<span style="color:#d97706">⏳ Guardando automáticamente...</span>';
-  }
+  setStatusHtml('<span style="color:#d97706">⏳ Guardando cambios...</span>');
 
   clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(() => {
     saveInterviewReport(true);
-  }, 1200);
+  }, 500);
 }
 
 function initInterview() {
@@ -359,13 +435,13 @@ function initInterview() {
 
   const a = document.getElementById('i-area');
   if (a) {
-    a.innerHTML = Object.keys(AREAS).map(x => `<option ${x === val('area') ? 'selected' : ''}>${esc(x)}</option>`).join('');
+    a.innerHTML = Object.keys(AREAS).map(x => `<option ${x.toLowerCase() === String(val('area') || '').toLowerCase() ? 'selected' : ''}>${esc(x)}</option>`).join('');
   }
 
   document.querySelectorAll('[data-field]').forEach(el => {
     const k = el.dataset.field;
     if (el.type === 'checkbox') {
-      el.checked = val(k) === 'true';
+      el.checked = String(val(k)) === 'true';
     } else if (val(k) !== undefined && val(k) !== '') {
       el.value = val(k);
     }
@@ -410,19 +486,66 @@ function initInterview() {
   }
 
   document.getElementById('btn-save-report')?.addEventListener('click', () => saveInterviewReport(false));
+  document.getElementById('btn-save-report-bottom')?.addEventListener('click', () => saveInterviewReport(false));
   document.getElementById('btn-print-report')?.addEventListener('click', () => window.print());
   document.getElementById('btn-copy-report')?.addEventListener('click', () => copyReport());
 
+  document.getElementById('btn-save-and-back')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-save-and-back');
+    if (btn) { btn.disabled = true; btn.textContent = 'Guardando en PDF...'; }
+    clearTimeout(autoSaveTimer);
+    const ok = await saveInterviewReport(false);
+    if (ok) {
+      window.location.href = `/admin/candidatos/${CANDIDATE_ID}?ok=informe`;
+    } else if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Guardar y finalizar';
+    }
+  });
+
+  document.getElementById('btn-view-pdf')?.addEventListener('click', async () => {
+    clearTimeout(autoSaveTimer);
+    await saveInterviewReport(false);
+    window.open(`/admin/candidatos/${CANDIDATE_ID}/pdf?t=${Date.now()}`, '_blank', 'noopener');
+  });
+
+  // Asegurar que si hace clic en Volver o en el menú con cambios pendientes, se guarde antes de salir
+  document.querySelectorAll('a[href]').forEach(link => {
+    if (link.target === '_blank') return;
+    link.addEventListener('click', async e => {
+      if (!isDirty && !activeSavePromise) return;
+      e.preventDefault();
+      const dest = link.href;
+      clearTimeout(autoSaveTimer);
+      await saveInterviewReport(true);
+      window.location.href = dest;
+    });
+  });
+
+  // Respaldo adicional con sendBeacon si cierra la pestaña de golpe
+  window.addEventListener('pagehide', () => {
+    if (!isDirty) return;
+    try {
+      collectStateFromDom();
+      const blob = new Blob([JSON.stringify({ report: S })], { type: 'application/json' });
+      navigator.sendBeacon(`/admin/candidatos/${CANDIDATE_ID}/informe-entrevista`, blob);
+    } catch {}
+  });
+
   drawCompetencies();
   renderReport();
-
-  const statusEl = document.getElementById('save-status');
-  if (statusEl) {
-    statusEl.innerHTML = '<span style="color:#16a34a">✓ Guardado automático activo</span>';
-  }
+  setStatusHtml('<span style="color:#16a34a">✓ Guardado automático activo</span>');
 }
 
 function drawCompetencies() {
+  // Antes de redibujar, preservar cualquier texto actual del DOM
+  document.querySelectorAll('textarea[data-comp]').forEach(ta => {
+    if (ta.dataset.comp) data(ta.dataset.comp).answer = ta.value;
+  });
+  document.querySelectorAll('select[data-comp]').forEach(sel => {
+    if (sel.dataset.comp) data(sel.dataset.comp).grade = sel.value;
+  });
+
   let html = '';
   for (const key of allKeys()) {
     const d = data(key), c = COMP[key];
@@ -468,15 +591,16 @@ function putComp(k, p, v) {
 
 function summarizeComps() {
   const keys = allKeys();
-  const done = keys.filter(k => data(k).answer.trim() && data(k).grade !== 'PV');
+  const done = keys.filter(k => data(k).answer.trim() || data(k).grade !== 'PV');
   return { keys, done };
 }
 
 function renderReport() {
   const { keys, done } = summarizeComps();
   const rows = keys.map(k => {
-    const d = data(k), msg = d.answer.trim(), g = d.grade !== 'PV' && msg ? d.grade : 'PV';
-    return `<tr><td style="width:34%"><b>${k}</b> ${esc(COMP[k] ? COMP[k].name : '')}</td><td style="width:8%"><b>${esc(g)}</b></td><td style="width:58%">${esc(msg ? msg.slice(0, 105) : 'Sin evidencia registrada')}${msg.length > 105 ? '…' : ''}</td></tr>`;
+    const d = data(k), msg = d.answer.trim(), g = d.grade || 'PV';
+    const textPreview = msg ? msg.slice(0, 140) + (msg.length > 140 ? '…' : '') : (g !== 'PV' ? 'Evaluada en entrevista' : 'Sin evidencia registrada');
+    return `<tr><td style="width:34%"><b>${k}</b> ${esc(COMP[k] ? COMP[k].name : '')}</td><td style="width:8%"><b>${esc(g)}</b></td><td style="width:58%">${esc(textPreview)}</td></tr>`;
   }).join('');
 
   const summary = val('conclusion') || 'Evaluación en curso.';
@@ -560,30 +684,57 @@ function copyReport() {
 }
 
 async function saveInterviewReport(isAuto = false) {
-  const statusEl = document.getElementById('save-status');
-  if (statusEl && !isAuto) statusEl.innerHTML = '<span style="color:#d97706">Guardando…</span>';
-  const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+  clearTimeout(retrySaveTimer);
+  collectStateFromDom();
+  S.updated_at = new Date().toISOString();
   try {
-    const res = await fetch(`/admin/candidatos/${CANDIDATE_ID}/informe-entrevista`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(csrf ? { 'x-csrf-token': csrf } : {})
-      },
-      body: JSON.stringify({ report: S })
-    });
-    if (res.ok) {
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      if (statusEl) {
-        statusEl.innerHTML = `<span style="color:#16a34a">✓ Guardado ${isAuto ? 'automáticamente' : ''} (${timeStr})</span>`;
+    localStorage.setItem('gsb_interview_' + CANDIDATE_ID, JSON.stringify(S));
+  } catch (e) {}
+
+  if (!isAuto) setStatusHtml('<span style="color:#d97706">⏳ Guardando en el servidor…</span>');
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+
+  const runFetch = (async () => {
+    try {
+      const res = await fetch(`/admin/candidatos/${CANDIDATE_ID}/informe-entrevista`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(csrf ? { 'x-csrf-token': csrf } : {})
+        },
+        body: JSON.stringify({ report: S })
+      });
+      if (res.status === 401) {
+        setStatusHtml('<span style="color:#dc2626">⚠️ Sesión vencida: abrí el panel en otra pestaña para ingresar y volvé a tocar Guardar</span>');
+        return false;
       }
-    } else {
-      if (statusEl) statusEl.innerHTML = '<span style="color:#2563eb">✓ Guardado localmente en tu navegador</span>';
+      const dataJson = await res.json().catch(() => null);
+      if (res.ok && dataJson && dataJson.ok) {
+        isDirty = false;
+        if (dataJson.updatedAt) {
+          S.updated_at = dataJson.updatedAt;
+          try { localStorage.setItem('gsb_interview_' + CANDIDATE_ID, JSON.stringify(S)); } catch (e) {}
+        }
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setStatusHtml(`<span style="color:#16a34a">✓ Guardado en servidor y PDF (${timeStr})</span>`);
+        return true;
+      }
+      throw new Error(dataJson?.error || 'Respuesta inválida');
+    } catch (e) {
+      setStatusHtml('<span style="color:#d97706">⚠️ Reconectando para guardar en el servidor…</span>');
+      retrySaveTimer = setTimeout(() => saveInterviewReport(true), 2500);
+      return false;
+    } finally {
+      activeSavePromise = null;
     }
-  } catch (e) {
-    if (statusEl) statusEl.innerHTML = '<span style="color:#2563eb">✓ Guardado localmente en tu navegador</span>';
-  }
+  })();
+
+  activeSavePromise = runFetch;
+  return runFetch;
 }
 
 document.addEventListener('DOMContentLoaded', initInterview);
