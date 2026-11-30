@@ -661,7 +661,10 @@ function drawSection2(layout, gsb) {
 }
 
 function drawSection3(layout, gsb) {
-  section(layout, 3, 'Condiciones de contratación', 142, ({ page, x, y, w }) => {
+  // Las observaciones pueden tener hasta 500 caracteres: el recuadro crece para mostrarlas completas.
+  const obsAll = wrap(gsb.observations || '—', layout.font, 6.6, CONTENT_W - 18 - 6).slice(0, 8);
+  const extraObs = Math.max(0, obsAll.length - 2) * 7.6;
+  section(layout, 3, 'Condiciones de contratación', 142 + extraObs, ({ page, x, y, w }) => {
     const gap = 8;
     const colW = (w - gap * 2) / 3;
     const fields = [
@@ -693,14 +696,14 @@ function drawSection3(layout, gsb) {
     page.drawText('OBSERVACIONES', { x, y: obsY, size: 5.2, font: page.bold, color: MUTED });
     page.drawRectangle({
       x,
-      y: obsY - 25,
+      y: obsY - 25 - extraObs,
       width: w,
-      height: 20,
+      height: 20 + extraObs,
       color: FIELD_BG,
       borderColor: rgb(0.93, 0.93, 0.93),
       borderWidth: 0.4,
     });
-    const lines = wrap(gsb.observations || '—', page.font, 6.6, w - 6).slice(0, 2);
+    const lines = obsAll;
     lines.forEach((line, index) => {
       page.drawText(line, {
         x: x + 3,
@@ -973,7 +976,7 @@ function drawInterviewReport(layout, candidate) {
   ].filter((i) => i[1] && String(i[1]).trim());
 
   for (const item of techItems) {
-    const textLines = wrap(`${item[0]}: ${item[1]}`, font, 7.3, CONTENT_W).slice(0, 3);
+    const textLines = wrap(`${item[0]}: ${item[1]}`, font, 7.3, CONTENT_W);
     for (const tl of textLines) {
       layout.ensure(12);
       layout.page.drawText(tl, { x: MARGIN, y: layout.y, size: 7.3, font, color: INK });
@@ -997,7 +1000,7 @@ function drawInterviewReport(layout, candidate) {
       const compTitle = COMP_NAMES[k] ? `${k} · ${COMP_NAMES[k]}` : k;
       const headerText = sanitize(`${compTitle}  —  Grado: ${g}`);
       const rawAns = c.answer && String(c.answer).trim() ? String(c.answer).trim() : 'Competencia evaluada en entrevista.';
-      const ansLines = wrap(rawAns, font, 7.2, CONTENT_W - 14).slice(0, 4);
+      const ansLines = wrap(rawAns, font, 7.2, CONTENT_W - 14).slice(0, 16);
       const blockH = 12 + ansLines.length * 9.5 + 5;
 
       layout.ensure(blockH + 4);
@@ -1053,7 +1056,7 @@ function drawInterviewReport(layout, candidate) {
   ].filter((i) => i[1] && String(i[1]).trim());
 
   for (const [label, textVal] of synthItems) {
-    const lines = wrap(`${label}: ${textVal}`, font, 7.2, CONTENT_W).slice(0, 3);
+    const lines = wrap(`${label}: ${textVal}`, font, 7.2, CONTENT_W);
     for (const line of lines) {
       layout.ensure(12);
       layout.page.drawText(line, { x: MARGIN, y: layout.y, size: 7.2, font, color: INK });
@@ -1067,7 +1070,7 @@ function drawInterviewReport(layout, candidate) {
     bold,
     7.4,
     CONTENT_W - 16,
-  ).slice(0, 3);
+  ).slice(0, 10);
   const resBoxH = 10 + conclusionLines.length * 10;
   layout.ensure(resBoxH + 8);
   layout.y -= 4;

@@ -273,7 +273,7 @@
   </section>
 
   <section class="panel" id="panel-cv" role="tabpanel" aria-labelledby="tab-cv" hidden>
-    <% if (candidate.cv_file_path) { %>
+    <% if (candidate.cv_file_path || candidate.cv_file_data) { %>
       <div class="cv-toolbar">
         <span class="cv-toolbar__name"><%= candidate.cv_original_name || 'CV del candidato' %></span>
         <div class="cv-toolbar__actions">

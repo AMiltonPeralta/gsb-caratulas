@@ -91,7 +91,7 @@
               <% if (c.photo_data) { %>
                 <img src="<%= c.photo_data %>" alt="<%= c.full_name %>" class="thumb" style="object-fit:cover;border-radius:8px">
               <% } else if (c.photo_path) { %>
-                <img src="/admin/candidatos/<%= c.id %>/foto" alt="<%= c.full_name %>" class="thumb" style="object-fit:cover;border-radius:8px" onerror="this.onerror=null;this.replaceWith(document.createTextNode('<%= initials(c.full_name) %>'))">
+                <img src="/admin/candidatos/<%= c.id %>/foto" alt="<%= c.full_name %>" class="thumb" style="object-fit:cover;border-radius:8px">
               <% } else { %>
                 <span class="thumb"><%= initials(c.full_name) %></span>
               <% } %>

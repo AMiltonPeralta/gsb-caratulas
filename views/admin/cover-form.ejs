@@ -393,11 +393,15 @@ document.addEventListener('DOMContentLoaded', function() {
             stickyStatusText.textContent = 'Guardado automático (' + (res.savedAt || 'activo') + ')';
             stickyStatusText.style.color = '#16a34a';
           }
+        } else {
+          throw new Error((res && res.error) || 'El servidor no confirmó el guardado');
         }
       })
       .catch(function() {
         if (statusEl) {
           statusEl.innerHTML = '<span style="color:#ef4444">⚠️ Error al autoguardar (se reintentará)</span>';
+          clearTimeout(window.__gsbRetry);
+          window.__gsbRetry = setTimeout(triggerAutoSave, 4000);
         }
         if (stickyStatusText) {
           stickyStatusText.textContent = 'Error al autoguardar';

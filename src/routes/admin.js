@@ -83,6 +83,22 @@ function hasActiveContent(filePath) {
   return ['/JavaScript', '/Launch', '/EmbeddedFile', '/RichMedia', '/XFA'].some((token) => raw.includes(token));
 }
 
+/** Devuelve una ruta de disco con el CV; si el disco efímero se perdió, lo reconstruye desde la base de datos. */
+function ensureCvFile(candidate) {
+  if (candidate?.cv_file_path && fs.existsSync(candidate.cv_file_path)) return candidate.cv_file_path;
+  if (candidate?.cv_file_data) {
+    const ext = candidate.cv_mime === 'image/png' ? 'png' : candidate.cv_mime === 'image/jpeg' ? 'jpg' : 'pdf';
+    const target = path.join(CV_DIR, `cv-restored-${candidate.id}.${ext}`);
+    try {
+      fs.writeFileSync(target, Buffer.from(candidate.cv_file_data, 'base64'));
+      return target;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function storeCv(file) {
   const kind = sniff(file.path);
   if (!kind) {
@@ -938,14 +954,15 @@ router.post(
     if (candidate.rejected_at) {
       return res.redirect(`/admin/candidatos/${candidate.id}?ok=rechazado`);
     }
-    if (!candidate.cv_file_path || !fs.existsSync(candidate.cv_file_path)) {
+    const cvFile = ensureCvFile(candidate);
+    if (!cvFile) {
       return res.redirect(`/admin/candidatos/${candidate.id}?ok=sin-cv`);
     }
     if (getRequests(candidate.id).some((r) => r.signature)) {
       return res.redirect(`/admin/candidatos/${candidate.id}?ok=firmado-no-editable`);
     }
 
-    const cvText = await extractCvText(candidate.cv_file_path);
+    const cvText = await extractCvText(cvFile);
     if (!cvText) {
       audit({ candidateId: candidate.id, event: 'cv_analysis_failed', detail: 'No se pudo leer el texto del CV', req });
       return res.redirect(`/admin/candidatos/${candidate.id}?ok=cv-ilegible`);
@@ -1026,7 +1043,7 @@ router.post(
       audit({ candidateId: candidate.id, event: 'summary_edited', req });
       return res.json({ ok: true, summary: text, saved: true });
     }
-    const cvText = await extractCvText(candidate.cv_file_path);
+    const cvText = await extractCvText(ensureCvFile(candidate));
     const result = await summarizeCandidate(candidate, cvText);
     q.run('UPDATE candidates SET summary_text = ?, summary_source = ?, updated_at = ? WHERE id = ?', result.text, result.provider, nowIso(), candidate.id);
     audit({ candidateId: candidate.id, event: 'summary_generated', detail: `${result.provider}/${result.model}`, req });

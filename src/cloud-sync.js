@@ -122,8 +122,27 @@ export function importSnapshot(snapshot) {
  * Si la base de datos local está vacía o recién inicializada (como ocurre en Render free tier),
  * descarga automáticamente el respaldo persistente desde GitHub para recuperar todos los datos de Yohita.
  */
+function snapshotTime(snapshot) {
+  const t = Date.parse(snapshot?.exported_at || '');
+  return Number.isFinite(t) ? t : 0;
+}
+
+function snapshotCandidateCount(snapshot) {
+  return snapshot?.candidates?.length || snapshot?.tables?.candidates?.length || 0;
+}
+
+/** Fecha del dato más reciente que tiene la base de datos actual. */
+function dbLatestTime() {
+  try {
+    const a = Date.parse(q.get('SELECT MAX(updated_at) AS t FROM candidates')?.t || '') || 0;
+    const b = Date.parse(q.get('SELECT MAX(created_at) AS t FROM audit_log')?.t || '') || 0;
+    return Math.max(a, b);
+  } catch {
+    return 0;
+  }
+}
+
 export async function initCloudSync() {
-  // 1. Restauración local inmediata si la base de datos está vacía
   let count = 0;
   try {
     const row = q.get('SELECT COUNT(*) as c FROM candidates');
@@ -132,54 +151,53 @@ export async function initCloudSync() {
     count = 0;
   }
 
+  // 1. Reunir los respaldos disponibles: el archivo que viajó con el despliegue y el de GitHub.
+  const candidates = [];
+
   const localBackupFile = path.join(config.root, 'data', 'cloud_backup.json');
   if (fs.existsSync(localBackupFile)) {
     try {
       const localJson = JSON.parse(fs.readFileSync(localBackupFile, 'utf8'));
-      const localBackupCount = localJson.candidates?.length || localJson.tables?.candidates?.length || 0;
-      if (count === 0 || count < localBackupCount) {
-        const restored = importSnapshot(localJson);
-        count = restored;
-        console.log(`[cloud-sync] Restauración desde backup local: ${restored} candidatos inicializados.`);
-      }
+      candidates.push({ source: 'local', snapshot: localJson });
     } catch (err) {
       console.warn('[cloud-sync] Error leyendo backup local:', err.message);
     }
   }
 
-  if (!GITHUB_TOKEN) {
+  if (GITHUB_TOKEN) {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/${BACKUP_PATH}`, {
+        headers: {
+          'Authorization': `Bearer ${GITHUB_TOKEN}`,
+          'User-Agent': 'GSB-CloudSync',
+          'Accept': 'application/vnd.github.raw'
+        }
+      });
+      if (res.ok) {
+        candidates.push({ source: 'github', snapshot: JSON.parse(await res.text()) });
+      } else {
+        console.log('[cloud-sync] No se pudo obtener respaldo remoto (Status:', res.status, ').');
+      }
+    } catch (err) {
+      console.warn('[cloud-sync] Aviso al inicializar sync remoto:', err.message);
+    }
+  } else {
     console.log('[cloud-sync] GITHUB_TOKEN no configurado; persistencia remota desactivada.');
-    return;
   }
 
-  // 2. Comprobar / descargar la versión más reciente desde GitHub
-  try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/${BACKUP_PATH}`, {
-      headers: {
-        'Authorization': `Bearer ${GITHUB_TOKEN}`,
-        'User-Agent': 'GSB-CloudSync',
-        'Accept': 'application/vnd.github.raw'
-      }
-    });
+  // 2. Aplicar SOLO el respaldo más reciente (nunca uno viejo encima de uno nuevo).
+  const usable = candidates.filter((c) => snapshotCandidateCount(c.snapshot) > 0);
+  if (usable.length === 0) return;
+  usable.sort((a, b) => snapshotTime(b.snapshot) - snapshotTime(a.snapshot) || (b.source === 'github' ? 1 : -1));
+  const best = usable[0];
+  const bestTime = snapshotTime(best.snapshot);
+  const bestCount = snapshotCandidateCount(best.snapshot);
 
-    if (!res.ok) {
-      console.log('[cloud-sync] No se pudo obtener respaldo remoto (Status:', res.status, ').');
-      return;
-    }
-
-    const jsonStr = await res.text();
-    const snapshot = JSON.parse(jsonStr);
-    const remoteCandidates = snapshot.candidates?.length || snapshot.tables?.candidates?.length || 0;
-
-    // Si la base local tenía menos candidatos o estaba vacía, aplicamos el snapshot remoto
-    if (count < remoteCandidates || count === 0) {
-      importSnapshot(snapshot);
-      console.log(`[cloud-sync] Sincronización inicial remota completada (${remoteCandidates} candidatos).`);
-    } else {
-      console.log(`[cloud-sync] Base al día (${count} candidatos locales).`);
-    }
-  } catch (err) {
-    console.warn('[cloud-sync] Aviso al inicializar sync remoto:', err.message);
+  if (count === 0 || bestTime > dbLatestTime() + 1000 || count < bestCount) {
+    const restored = importSnapshot(best.snapshot);
+    console.log(`[cloud-sync] Restauración desde ${best.source}: ${restored} candidatos recuperados (respaldo del ${best.snapshot.exported_at || 'sin fecha'}).`);
+  } else {
+    console.log(`[cloud-sync] Base al día (${count} candidatos locales).`);
   }
 }
 
@@ -219,36 +237,40 @@ export async function performCloudSync() {
     }
 
     const contentB64 = Buffer.from(JSON.stringify(snapshot)).toString('base64');
-    const sha = await getRemoteFileSha(BACKUP_PATH);
 
-    const body = {
-      message: `respaldo automático [${nowIso()}] · ${candCount} candidatos`,
-      content: contentB64,
-      ...(sha ? { sha } : {})
-    };
+    // Hasta 3 intentos: si GitHub responde conflicto (sha viejo) se vuelve a pedir el sha y se reintenta,
+    // para que un guardado nunca quede sin respaldar hasta el próximo cambio.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const sha = await getRemoteFileSha(BACKUP_PATH);
+      const body = {
+        message: `respaldo automático [${nowIso()}] · ${candCount} candidatos`,
+        content: contentB64,
+        ...(sha ? { sha } : {})
+      };
 
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/${BACKUP_PATH}`, {
-      method: 'PUT',
-      headers: {
-        'Authorization': `Bearer ${GITHUB_TOKEN}`,
-        'User-Agent': 'GSB-CloudSync',
-        'Content-Type': 'application/json',
-        'Accept': 'application/vnd.github.v3+json'
-      },
-      body: JSON.stringify(body)
-    });
+      const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/${BACKUP_PATH}`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${GITHUB_TOKEN}`,
+          'User-Agent': 'GSB-CloudSync',
+          'Content-Type': 'application/json',
+          'Accept': 'application/vnd.github.v3+json'
+        },
+        body: JSON.stringify(body)
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      cachedSha = data.content?.sha || null;
-      console.log(`[cloud-sync] Sincronización a la nube OK: ${candCount} candidatos respaldados.`);
-      return true;
-    } else {
+      if (res.ok) {
+        const data = await res.json();
+        cachedSha = data.content?.sha || null;
+        console.log(`[cloud-sync] Sincronización a la nube OK: ${candCount} candidatos respaldados.`);
+        return true;
+      }
       const errText = await res.text();
-      console.warn('[cloud-sync] Error subiendo respaldo a GitHub (HTTP', res.status, '):', errText.slice(0, 150));
+      console.warn(`[cloud-sync] Error subiendo respaldo a GitHub (HTTP ${res.status}, intento ${attempt + 1}/3):`, errText.slice(0, 150));
       cachedSha = null;
-      return false;
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     }
+    return false;
   } catch (err) {
     console.warn('[cloud-sync] Error en performCloudSync:', err.message);
     return false;

@@ -202,7 +202,7 @@
 
             <% if (r.effective_status === 'signed') { %>
               <div style="margin:10px 0;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;display:flex;align-items:center;gap:12px">
-                <img src="/admin/candidatos/<%= candidate.id %>/firma/<%= r.signature.id %>.png" alt="Firma de <%= r.signer.name %>" style="max-height:48px;max-width:160px;object-fit:contain;background:#fff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 8px" onerror="this.style.display='none'">
+                <img src="/admin/candidatos/<%= candidate.id %>/firma/<%= r.signature.id %>.png" alt="Firma de <%= r.signer.name %>" style="max-height:48px;max-width:160px;object-fit:contain;background:#fff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 8px">
                 <div style="font-size:12px;color:var(--muted)">
                   <strong style="color:var(--ink);display:block">✓ Firma registrada</strong>
                   <span><%= formatDateTime(r.signature.signed_at) %><% if (dniDisplay) { %> · DNI <%= dniDisplay %><% } %></span>
@@ -270,7 +270,7 @@
               </div>
               <div class="field">
                 <label for="signer-role">Ámbito y rol en la carátula *</label>
-                <select class="input" id="signer-role" name="gsb_role" required onchange="toggleCustomRole(this.value)">
+                <select class="input" id="signer-role" name="gsb_role" required>
                   <% GSB_ROLE_OPTIONS.forEach(function (option) { %>
                     <option value="<%= option.value %>"><%= option.label %></option>
                   <% }) %>
@@ -306,14 +306,22 @@
               <% } %>
             </div>
           </form>
-          <script>
-            function toggleCustomRole(val) {
-              var isCustom = (val === 'custom');
-              var rf = document.getElementById('custom-role-field');
-              var sf = document.getElementById('custom-scope-field');
-              if (rf) rf.style.display = isCustom ? 'block' : 'none';
-              if (sf) sf.style.display = isCustom ? 'block' : 'none';
-            }
+          <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
+            (function () {
+              var sel = document.getElementById('signer-role');
+              if (!sel) return;
+              function toggleCustomRole() {
+                var isCustom = (sel.value === 'custom');
+                var rf = document.getElementById('custom-role-field');
+                var sf = document.getElementById('custom-scope-field');
+                if (rf) rf.style.display = isCustom ? 'block' : 'none';
+                if (sf) sf.style.display = isCustom ? 'block' : 'none';
+                var ci = document.getElementById('signer-custom-role');
+                if (ci) ci.required = isCustom;
+              }
+              sel.addEventListener('change', toggleCustomRole);
+              toggleCustomRole();
+            })();
           </script>
         </details>
         <% } else { %>
