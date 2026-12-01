@@ -31,6 +31,9 @@
       <% if (ok === 'informe') { %>Informe de entrevista y competencias guardados correctamente. Ya están incluidos en el PDF.<% } %>
       <% if (ok === 'observaciones-resueltas') { %>Las observaciones quedaron marcadas como corregidas y el PDF fue actualizado.<% } %>
       <% if (ok === 'seguimiento-va') { %>Seguimiento de Valor Agregado (30 / 60 / 90 días) guardado correctamente.<% } %>
+      <% if (ok === 'firma-borrada') { %>La firma fue borrada y el PDF se actualizó. El link quedó rehabilitado por si esa persona debe volver a firmar.<% } %>
+      <% if (ok === 'firmante-eliminado') { %>El firmante (y su firma, si existía) fue eliminado por completo de la carátula y su link quedó desactivado.<% } %>
+      <% if (ok === 'firmas-vaciadas') { %>Se borraron todas las firmas y firmantes de este candidato. La carátula volvió a quedar editable.<% } %>
     </div>
   <% } %>
   <% if (typeof aviso !== 'undefined' && aviso === 'revisar') { %>
@@ -262,6 +265,15 @@
             <h2>Firmantes</h2>
             <p><%= requests.filter(function (r) { return r.effective_status === 'signed'; }).length %> de <%= requests.length %> firmas completadas<% if (requests.length === 0) { %> · todavía no agregaste firmantes<% } %></p>
           </div>
+          <% if (requests.length > 0 && !isRejected) { %>
+            <div class="card__actions">
+              <form method="post" action="/admin/candidatos/<%= candidate.id %>/firmantes/vaciar" style="margin:0"
+                    data-confirm="¿Seguro que querés borrar TODOS los firmantes y firmas de esta carátula? Los links enviados dejarán de funcionar y la carátula volverá a quedar libre para editar.">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="btn btn--danger btn--sm" type="submit">Borrar todas las firmas / firmantes</button>
+              </form>
+            </div>
+          <% } %>
         </div>
 
         <% if (requests.length === 0) { %>
@@ -306,6 +318,20 @@
                 <input class="input" readonly value="<%= r.url %>" aria-label="Link de firma">
                 <button class="btn btn--ghost btn--sm" type="button" data-copy="<%= r.url %>">Copiar</button>
               </div>
+              <% if (!isRejected) { %>
+                <div class="signer__actions">
+                  <form method="post" action="/admin/requests/<%= r.id %>/borrar-firma"
+                        data-confirm="¿Borrar la firma de <%= r.signer.name %>? Se quitará la firma del PDF y su link volverá a quedar pendiente por si debe firmar de nuevo.">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <button class="btn btn--ghost btn--sm" type="submit">Borrar solo firma</button>
+                  </form>
+                  <form method="post" action="/admin/requests/<%= r.id %>/eliminar"
+                        data-confirm="¿Eliminar a <%= r.signer.name %> y borrar su firma de la carátula? Su link dejará de funcionar inmediatamente.">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <button class="btn btn--danger btn--sm" type="submit">Eliminar firmante y firma</button>
+                  </form>
+                </div>
+              <% } %>
             <% } else if (isRejected) { %>
               <div class="share">
                 <input class="input" readonly value="<%= r.url %>" aria-label="Link de firma">
@@ -321,6 +347,11 @@
                 <form method="post" action="/admin/requests/<%= r.id %>/reenviar">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                   <button class="btn btn--soft btn--sm" type="submit">Reactivar link</button>
+                </form>
+                <form method="post" action="/admin/requests/<%= r.id %>/eliminar"
+                      data-confirm="¿Eliminar definitivamente a <%= r.signer.name %> de los firmantes?">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button class="btn btn--danger btn--sm" type="submit">Eliminar firmante</button>
                 </form>
               </div>
             <% } else { %>
@@ -340,7 +371,12 @@
                 </form>
                 <form method="post" action="/admin/requests/<%= r.id %>/revocar" data-confirm="¿Anular este link? El director ya no va a poder firmar con él.">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                  <button class="btn btn--danger btn--sm" type="submit">Anular</button>
+                  <button class="btn btn--ghost btn--sm" type="submit">Anular link</button>
+                </form>
+                <form method="post" action="/admin/requests/<%= r.id %>/eliminar"
+                      data-confirm="¿Eliminar a <%= r.signer.name %> de la carátula? Si le enviaste el link por error, dejará de funcionar de inmediato.">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button class="btn btn--danger btn--sm" type="submit">Eliminar firmante</button>
                 </form>
               </div>
             <% } %>

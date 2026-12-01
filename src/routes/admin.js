@@ -1510,6 +1510,160 @@ router.post('/admin/requests/:id/reenviar', requireAdmin, sameOrigin, requireCsr
   res.redirect(`/admin/candidatos/${request.candidate_id}?ok=reenviado`);
 });
 
+async function refreshPdfAfterSignatureRemoval(candidateId, req) {
+  const remaining = getRequests(candidateId);
+  const stillSigned = remaining.some((r) => r.signature);
+  if (!stillSigned) {
+    const signedDocs = q.all("SELECT id, file_path FROM documents WHERE candidate_id = ? AND type = 'cover_signed'", candidateId);
+    for (const d of signedDocs) {
+      if (d.file_path) removeQuietly(d.file_path);
+    }
+    q.run("DELETE FROM documents WHERE candidate_id = ? AND type = 'cover_signed'", candidateId);
+  }
+  q.run('UPDATE candidates SET updated_at = ? WHERE id = ?', nowIso(), candidateId);
+  try {
+    await renderCandidatePdf(candidateId, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
+    if (stillSigned) {
+      await renderCandidatePdf(candidateId, { persist: true, type: 'cover_signed', req, event: 'pdf_signed_regenerated' });
+    }
+  } catch (err) {
+    console.warn('[admin] no se pudo regenerar el PDF tras borrar firma:', err.message);
+  }
+  scheduleCloudSync();
+}
+
+/*
+ * Borrar únicamente la firma registrada de un firmante (dejando su link activo
+ * en estado pendiente para que pueda volver a firmar si se equivocó).
+ */
+router.post('/admin/requests/:id/borrar-firma', requireAdmin, sameOrigin, requireCsrf, wrap(async (req, res) => {
+  const request = q.get(
+    `SELECT r.*, s.name AS signer_name, s.role AS signer_role
+     FROM signature_requests r JOIN signers s ON s.id = r.signer_id WHERE r.id = ?`,
+    Number(req.params.id),
+  );
+  if (!request) return res.status(404).end();
+
+  const sig = q.get('SELECT * FROM signatures WHERE request_id = ?', request.id);
+  if (!sig) return res.redirect(`/admin/candidatos/${request.candidate_id}`);
+
+  if (sig.signature_image_path) removeQuietly(sig.signature_image_path);
+  const expiresAt = new Date(Date.now() + config.tokenTtlHours * 3600 * 1000).toISOString();
+
+  q.exec('BEGIN IMMEDIATE');
+  try {
+    q.run('DELETE FROM signatures WHERE request_id = ?', request.id);
+    q.run('UPDATE signature_requests SET status = ?, expires_at = ? WHERE id = ?', 'pending', expiresAt, request.id);
+    q.exec('COMMIT');
+  } catch (err) {
+    q.exec('ROLLBACK');
+    throw err;
+  }
+
+  const adminActor = req.admin?.userName || 'Administración';
+  audit({
+    candidateId: request.candidate_id,
+    requestId: request.id,
+    event: 'signature_deleted',
+    detail: `Firma de ${request.signer_name} (${request.signer_role}) borrada por ${adminActor}; link rehabilitado`,
+    req,
+  });
+
+  await refreshPdfAfterSignatureRemoval(request.candidate_id, req);
+  return res.redirect(`/admin/candidatos/${request.candidate_id}?ok=firma-borrada`);
+}));
+
+/*
+ * Eliminar por completo a un firmante (y su firma si ya había firmado),
+ * pensado para cuando se envió el link a la persona equivocada.
+ */
+router.post('/admin/requests/:id/eliminar', requireAdmin, sameOrigin, requireCsrf, wrap(async (req, res) => {
+  const request = q.get(
+    `SELECT r.*, s.name AS signer_name, s.role AS signer_role
+     FROM signature_requests r JOIN signers s ON s.id = r.signer_id WHERE r.id = ?`,
+    Number(req.params.id),
+  );
+  if (!request) return res.status(404).end();
+
+  const sig = q.get('SELECT * FROM signatures WHERE request_id = ?', request.id);
+  if (sig?.signature_image_path) removeQuietly(sig.signature_image_path);
+
+  q.exec('BEGIN IMMEDIATE');
+  try {
+    q.run('DELETE FROM signatures WHERE request_id = ?', request.id);
+    try {
+      q.run('UPDATE review_observations SET request_id = NULL WHERE request_id = ?', request.id);
+    } catch {}
+    q.run('DELETE FROM signature_requests WHERE id = ?', request.id);
+    const stillUsed = q.get('SELECT COUNT(*) AS n FROM signature_requests WHERE signer_id = ?', request.signer_id);
+    if (!stillUsed?.n) {
+      q.run('DELETE FROM signers WHERE id = ?', request.signer_id);
+    }
+    q.exec('COMMIT');
+  } catch (err) {
+    q.exec('ROLLBACK');
+    throw err;
+  }
+
+  const adminActor = req.admin?.userName || 'Administración';
+  audit({
+    candidateId: request.candidate_id,
+    requestId: request.id,
+    event: 'signer_deleted',
+    detail: `Firmante ${request.signer_name} (${request.signer_role})${sig ? ' y su firma' : ''} eliminado por ${adminActor}`,
+    req,
+  });
+
+  await refreshPdfAfterSignatureRemoval(request.candidate_id, req);
+  return res.redirect(`/admin/candidatos/${request.candidate_id}?ok=firmante-eliminado`);
+}));
+
+/*
+ * Vaciar todas las firmas y firmantes del candidato de una vez
+ * para rearmar el circuito de firmas desde cero y desbloquear edición.
+ */
+router.post('/admin/candidatos/:id/firmantes/vaciar', requireAdmin, sameOrigin, requireCsrf, wrap(async (req, res) => {
+  const candidate = getCandidate(Number(req.params.id));
+  if (!candidate) return res.status(404).end();
+
+  const sigs = q.all(
+    'SELECT s.signature_image_path FROM signatures s JOIN signature_requests r ON r.id = s.request_id WHERE r.candidate_id = ?',
+    candidate.id,
+  );
+  for (const s of sigs) {
+    if (s.signature_image_path) removeQuietly(s.signature_image_path);
+  }
+  const signerIds = q.all('SELECT DISTINCT signer_id FROM signature_requests WHERE candidate_id = ?', candidate.id).map((r) => r.signer_id);
+
+  q.exec('BEGIN IMMEDIATE');
+  try {
+    q.run('DELETE FROM signatures WHERE request_id IN (SELECT id FROM signature_requests WHERE candidate_id = ?)', candidate.id);
+    try {
+      q.run('UPDATE review_observations SET request_id = NULL WHERE candidate_id = ?', candidate.id);
+    } catch {}
+    q.run('DELETE FROM signature_requests WHERE candidate_id = ?', candidate.id);
+    for (const signerId of signerIds) {
+      const stillUsed = q.get('SELECT COUNT(*) AS n FROM signature_requests WHERE signer_id = ?', signerId);
+      if (!stillUsed?.n) q.run('DELETE FROM signers WHERE id = ?', signerId);
+    }
+    q.exec('COMMIT');
+  } catch (err) {
+    q.exec('ROLLBACK');
+    throw err;
+  }
+
+  const adminActor = req.admin?.userName || 'Administración';
+  audit({
+    candidateId: candidate.id,
+    event: 'all_signers_cleared',
+    detail: `Todos los firmantes y firmas (${signerIds.length}) fueron borrados por ${adminActor}`,
+    req,
+  });
+
+  await refreshPdfAfterSignatureRemoval(candidate.id, req);
+  return res.redirect(`/admin/candidatos/${candidate.id}?ok=firmas-vaciadas`);
+}));
+
 /*
  * Borrado de expediente (retención de datos, Ley 25.326).
  * Requiere escribir el nombre completo. Nunca borra un expediente con firmas:
