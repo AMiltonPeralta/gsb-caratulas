@@ -388,6 +388,28 @@ export function getConveniosCatalog() {
   return list;
 }
 
+/** Opciones desplegables sugeridas para "¿Qué resultado concreto esperamos de esta incorporación?" */
+export const VA_RESULT_PRESETS = {
+  genera: [
+    'Ventas incrementales de equipos y unidades en zona asignada',
+    'Recupero, fidelización y ampliación de cartera activa de clientes',
+    'Incremento de facturación mensual en alquileres de flota (Rental)',
+    'Atención ágil de consultas y mayor conversión de cierres (ATC)',
+    'Venta incremental de repuestos, accesorios y servicios postventa',
+    'Desarrollo comercial de nuevas cuentas corporativas e industriales',
+  ],
+  apoya: [
+    'Liberación de horas operativas y administrativas al líder del sector',
+    'Confección de RMX, registros fotográficos y seguimiento de movimientos TRX / RTX',
+    'Gestión de órdenes de servicio, planificación y soporte en Oficina Técnica',
+    'Optimización de control de stock, recepción y despachos en Depósito / Logística',
+    'Automatización de procesos, soporte de Sistemas y mejora de tableros / reportes',
+    'Registración contable, facturación, cobranzas y seguimiento administrativo',
+    'Gestión integral de búsquedas, legajos, inducción y desarrollo en RRHH',
+    'Ejecución de campañas, generación de leads y posicionamiento en Marketing',
+  ],
+};
+
 /** Sugiere la modalidad según el área de la carátula. */
 export function suggestVaModality(areaOrSector = '') {
   const n = normKey(areaOrSector);
@@ -414,7 +436,7 @@ export function computeValueAdded(rawVa, vaConfig = null) {
   v = v && typeof v === 'object' ? v : {};
 
   const modality = v.modality === 'genera' ? 'genera' : (v.modality === 'apoya' ? 'apoya' : '');
-  const expectedResult = String(v.expected_result ?? '').replace(/\s+/g, ' ').trim().slice(0, 260);
+  const expectedResult = String(v.expected_result ?? '').replace(/\s+/g, ' ').trim().slice(0, 600);
   const monthlyUsdInput = Math.max(0, Number(String(v.monthly_usd ?? '').replace(/[^\d.]/g, '')) || 0);
   const freedLevel = String(v.freed_level ?? '').trim();
   const hoursSaved = Math.max(0, Number(String(v.hours_saved ?? '').replace(/[^\d.]/g, '')) || 0);

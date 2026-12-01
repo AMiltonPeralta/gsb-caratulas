@@ -175,6 +175,7 @@
 
   /* Valor Agregado Esperado en USD (cargado por el Líder al firmar) */
   const vaCard = document.getElementById('leader-va-card');
+  const vaResultPresetSel = document.getElementById('s-va-result-preset');
   const vaResultIn = document.getElementById('s-va-result');
   const vaUsdIn = document.getElementById('s-va-usd');
   const vaLevelSel = document.getElementById('s-va-level');
@@ -184,6 +185,36 @@
   const vaErrorEl = document.getElementById('signer-va-error');
   const vaSaveBtn = document.getElementById('btn-save-signer-va');
   const coverVaCell = document.getElementById('cover-va-cell');
+
+  function autoFitVaTextarea() {
+    if (!vaResultIn) return;
+    vaResultIn.style.height = 'auto';
+    vaResultIn.style.height = `${Math.max(74, vaResultIn.scrollHeight + 4)}px`;
+  }
+
+  function populateVaPresetOptions(mod) {
+    if (!vaResultPresetSel) return;
+    const presets = (cfg.vaResultPresets && cfg.vaResultPresets[mod]) || [];
+    const curTx = (vaResultIn?.value || '').trim();
+    const matched = presets.find((p) => p.toLowerCase() === curTx.toLowerCase()) || '';
+    vaResultPresetSel.innerHTML = '';
+    const optEmpty = document.createElement('option');
+    optEmpty.value = '';
+    optEmpty.textContent = 'Seleccionar resultado habitual o escribir detalle abajo…';
+    vaResultPresetSel.appendChild(optEmpty);
+    presets.forEach((p) => {
+      const o = document.createElement('option');
+      o.value = p;
+      o.textContent = p;
+      if (matched === p) o.selected = true;
+      vaResultPresetSel.appendChild(o);
+    });
+    const optOtro = document.createElement('option');
+    optOtro.value = '__OTRO__';
+    optOtro.textContent = 'OTRO / Detallar o editar manualmente abajo…';
+    if (curTx && !matched) optOtro.selected = true;
+    vaResultPresetSel.appendChild(optOtro);
+  }
 
   function showVaError(msg) {
     if (!vaErrorEl) return;
@@ -260,11 +291,38 @@
   }
 
   if (vaCard) {
-    document.querySelectorAll('input[name="s_va_modality"]').forEach((r) => r.addEventListener('change', refreshVaUi));
-    [vaResultIn, vaUsdIn, vaLevelSel, vaHoursIn].forEach((el) => {
+    document.querySelectorAll('input[name="s_va_modality"]').forEach((r) =>
+      r.addEventListener('change', () => {
+        populateVaPresetOptions(r.value);
+        refreshVaUi();
+      }),
+    );
+    vaResultPresetSel?.addEventListener('change', () => {
+      const val = vaResultPresetSel.value;
+      if (val && val !== '__OTRO__' && vaResultIn) {
+        vaResultIn.value = val;
+        autoFitVaTextarea();
+        refreshVaUi();
+      } else if (val === '__OTRO__') {
+        vaResultIn?.focus();
+      }
+    });
+    vaResultIn?.addEventListener('input', () => {
+      autoFitVaTextarea();
+      if (vaResultPresetSel) {
+        const modRadio = document.querySelector('input[name="s_va_modality"]:checked');
+        const presets = (cfg.vaResultPresets && cfg.vaResultPresets[modRadio ? modRadio.value : 'apoya']) || [];
+        const cur = vaResultIn.value.trim();
+        const m = presets.find((p) => p.toLowerCase() === cur.toLowerCase());
+        vaResultPresetSel.value = m || (cur ? '__OTRO__' : '');
+      }
+      refreshVaUi();
+    });
+    [vaUsdIn, vaLevelSel, vaHoursIn].forEach((el) => {
       el?.addEventListener('input', refreshVaUi);
       el?.addEventListener('change', refreshVaUi);
     });
+    autoFitVaTextarea();
     refreshVaUi();
 
     vaSaveBtn?.addEventListener('click', async () => {

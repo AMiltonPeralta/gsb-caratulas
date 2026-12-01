@@ -664,7 +664,7 @@ function drawSection2(layout, gsb) {
 
 function drawSection3(layout, gsb) {
   const vaText = gsb.va_display || gsb.value_added || '—';
-  const vaLines = wrap(vaText, layout.bold, 7.0, CONTENT_W - 18 - 8).slice(0, 3);
+  const vaLines = wrap(vaText, layout.bold, 6.8, CONTENT_W - 18 - 8).slice(0, 6);
   const vaBoxH = Math.max(16, 6 + vaLines.length * 8.4);
 
   const obsAll = wrap(gsb.observations || '—', layout.font, 6.6, CONTENT_W - 18 - 6).slice(0, 8);

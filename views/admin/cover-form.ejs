@@ -366,8 +366,22 @@
 
         <div class="gsb-grid gsb-g2">
           <div class="gsb-field gsb-field--full">
-            <label class="gsb-field__label" for="c-va-result">¿Qué resultado concreto esperamos de esta incorporación? *</label>
-            <input class="input" id="c-va-result" name="va_expected_result" value="<%= va.expected_result || '' %>" maxlength="240" placeholder="Ej.: Seguimiento de órdenes técnicas y liberación operativa al líder de taller">
+            <label class="gsb-field__label" for="c-va-result-preset">¿Qué resultado concreto esperamos de esta incorporación?</label>
+            <%
+              const adminPresets = (typeof vaResultPresets !== 'undefined' && vaResultPresets) ? vaResultPresets : { genera: [], apoya: [] };
+              const adminMod = va.modality || 'apoya';
+              const adminCurPresets = adminPresets[adminMod] || [];
+              const adminInitRes = va.expected_result || '';
+              const adminMatched = adminCurPresets.find(function (p) { return p.toLowerCase() === adminInitRes.toLowerCase(); }) || '';
+            %>
+            <select class="input" id="c-va-result-preset" style="margin-bottom:6px;cursor:pointer">
+              <option value="">Seleccionar resultado habitual o escribir detalle abajo…</option>
+              <% adminCurPresets.forEach(function (pr) { %>
+                <option value="<%= pr %>" <%= adminMatched === pr ? 'selected' : '' %>><%= pr %></option>
+              <% }) %>
+              <option value="__OTRO__" <%= (adminInitRes && !adminMatched) ? 'selected' : '' %>>OTRO / Detallar o editar manualmente abajo…</option>
+            </select>
+            <textarea class="textarea" id="c-va-result" name="va_expected_result" rows="3" maxlength="600" style="min-height:72px" placeholder="Ej.: Seguimiento de órdenes técnicas y liberación operativa al líder de taller"><%= adminInitRes %></textarea>
           </div>
 
           <div class="gsb-field" id="va-genera-fields" style="<%= va.modality === 'genera' ? '' : 'display:none;' %>">
@@ -435,6 +449,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const NOMINA = <%- JSON.stringify(nomina || {}).replace(/</g, '\\u003c') %>;
   const CONVENIOS = <%- JSON.stringify(convenios || []).replace(/</g, '\\u003c') %>;
   const VA_CONFIG = <%- JSON.stringify(vaConfig || {}).replace(/</g, '\\u003c') %>;
+  const VA_PRESETS = <%- JSON.stringify((typeof vaResultPresets !== 'undefined' && vaResultPresets) ? vaResultPresets : { genera: [], apoya: [] }).replace(/</g, '\\u003c') %>;
   const AREAS_LIST = ['Ventas / ATC / Rental / MaquinAr','Oficina Técnica','Depósito y Logística','Administración','Sistemas','Recursos Humanos','Marketing','Servicios Generales','Dirección','Capacitación'];
 
   const csrfToken = document.querySelector('input[name="_csrf"]')?.value || document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -541,8 +556,40 @@ document.addEventListener('DOMContentLoaded', function() {
     if (genF) genF.style.display = mod === 'genera' ? '' : 'none';
     if (apLvl) apLvl.style.display = mod === 'apoya' ? '' : 'none';
     if (apHrs) apHrs.style.display = mod === 'apoya' ? '' : 'none';
+    const presetSel = document.getElementById('c-va-result-preset');
+    const resTa = document.getElementById('c-va-result');
+    if (presetSel) {
+      const list = (VA_PRESETS && VA_PRESETS[mod]) || [];
+      const cur = (resTa?.value || '').trim();
+      const matched = list.find(function(p) { return p.toLowerCase() === cur.toLowerCase(); }) || '';
+      presetSel.innerHTML = '<option value="">Seleccionar resultado habitual o escribir detalle abajo…</option>';
+      list.forEach(function(p) {
+        const o = document.createElement('option');
+        o.value = p;
+        o.textContent = p;
+        if (matched === p) o.selected = true;
+        presetSel.appendChild(o);
+      });
+      const oOtro = document.createElement('option');
+      oOtro.value = '__OTRO__';
+      oOtro.textContent = 'OTRO / Detallar o editar manualmente abajo…';
+      if (cur && !matched) oOtro.selected = true;
+      presetSel.appendChild(oOtro);
+    }
     recalcVa();
   }
+
+  document.getElementById('c-va-result-preset')?.addEventListener('change', function(e) {
+    const val = e.target.value;
+    const resTa = document.getElementById('c-va-result');
+    if (val && val !== '__OTRO__' && resTa) {
+      resTa.value = val;
+      recalcVa();
+      triggerAutoSave();
+    } else if (val === '__OTRO__') {
+      resTa?.focus();
+    }
+  });
 
   form.querySelectorAll('input[name="va_modality"]').forEach(function(r) {
     r.addEventListener('change', function() {

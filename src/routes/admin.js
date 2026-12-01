@@ -66,6 +66,7 @@ import {
   getConveniosCatalog,
   computeValueAdded,
   formatSelectedBy,
+  VA_RESULT_PRESETS,
 } from '../catalogs.js';
 
 const router = express.Router();
@@ -583,7 +584,7 @@ function coverValues(body) {
     },
     vaCfg,
   );
-  const valueAddedSummary = va.summary_text || cleanText(b.value_added, 260);
+  const valueAddedSummary = va.summary_text || cleanText(b.value_added, 700);
   return {
     full_name: cleanText(b.full_name, 140),
     age: cleanText(b.age, 40),
@@ -667,6 +668,7 @@ function coverFormRenderProps(candidate, mergedCandidate, extra = {}) {
     nomina: getNomina(),
     convenios: getConveniosCatalog(),
     vaConfig: getVaConfig(),
+    vaResultPresets: VA_RESULT_PRESETS,
     openObservations,
     formatMoney,
     ok: null,

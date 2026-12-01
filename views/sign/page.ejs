@@ -340,6 +340,10 @@
         const curVa = (gsb && gsb.va) ? gsb.va : {};
         const initMod = curVa.modality || (typeof suggestedVaModality !== 'undefined' ? suggestedVaModality : 'apoya');
         const showOpenVa = Boolean(isLeader);
+        const presetsObj = (typeof vaResultPresets !== 'undefined' && vaResultPresets) ? vaResultPresets : { genera: [], apoya: [] };
+        const curPresets = presetsObj[initMod] || [];
+        const initRes = curVa.expected_result || '';
+        const matchedPreset = curPresets.find(function (p) { return p.toLowerCase() === initRes.toLowerCase(); }) || '';
       %>
       <% if (showOpenVa) { %>
         <div id="leader-va-card" class="summary-card" style="margin-bottom:16px;padding:16px 18px;border:1.5px solid #c8102e;background:#fffafa;scroll-margin-top:80px">
@@ -347,17 +351,19 @@
             <div>
               <span style="display:inline-block;background:#c8102e;color:#fff;font-size:10px;font-weight:800;letter-spacing:0.06em;padding:2px 8px;border-radius:999px;text-transform:uppercase;margin-bottom:4px">Paso previo del Líder directo</span>
               <h2 style="font-size:15px;margin:0;color:#0f172a">Completar Valor Agregado Esperado (en USD) *</h2>
-              <p style="font-size:12px;color:#475569;margin:3px 0 0">Antes de firmar, indicá el impacto mensual estimado de esta incorporación. Se estampará automáticamente en la carátula y en el PDF firmado.</p>
+              <p style="font-size:12px;color:#475569;margin:3px 0 0">Antes de firmar, seleccioná o detallá el impacto mensual estimado de esta incorporación. Se estampa automáticamente en la carátula y en el PDF firmado.</p>
             </div>
             <span class="pill <%= curVa.valid ? 'pill--signed' : 'pill--sent' %>" id="s-va-badge"><%= curVa.valid ? `USD ${curVa.computed_usd}/mes cargado` : 'Requerido al firmar' %></span>
           </div>
-      <% } else if (!curVa.valid && !gsb.value_added) { %>
+      <% } else { %>
         <details id="leader-va-card" class="summary-card" style="margin-bottom:16px;padding:12px 16px;border:1px solid #cbd5e1;background:#ffffff;scroll-margin-top:80px">
-          <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#0f172a">Cargar Valor Agregado Esperado en USD <span style="font-weight:400;color:#64748b;font-size:12px">(habitualmente lo completa el Líder directo al firmar)</span></summary>
+          <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#0f172a;display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span>▾ <%= (curVa.valid || gsb.value_added) ? 'Ver / editar Valor Agregado Esperado en USD' : 'Cargar Valor Agregado Esperado en USD' %> <span style="font-weight:400;color:#64748b;font-size:12px">(habitualmente lo completa el Líder directo)</span></span>
+            <% if (curVa.valid) { %><span class="pill pill--signed" style="font-size:11px">USD <%= curVa.computed_usd %>/mes</span><% } %>
+          </summary>
           <div style="margin-top:12px">
       <% } %>
 
-      <% if (showOpenVa || (!curVa.valid && !gsb.value_added)) { %>
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:8px;margin-bottom:12px">
             <label style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:8px;border:1.5px solid <%= initMod === 'genera' ? '#c8102e' : '#cbd5e1' %>;background:#fff;cursor:pointer" data-s-va-card="genera">
               <input type="radio" name="s_va_modality" value="genera" <%= initMod === 'genera' ? 'checked' : '' %> style="margin-top:3px">
@@ -377,8 +383,15 @@
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:10px">
             <div class="field" style="grid-column:1 / -1;margin:0">
-              <label for="s-va-result" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">¿Qué resultado concreto esperamos de esta incorporación? *</label>
-              <input class="input" id="s-va-result" maxlength="240" value="<%= curVa.expected_result || '' %>" placeholder="Ej.: Seguimiento de órdenes técnicas y liberación operativa al líder">
+              <label for="s-va-result-preset" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">¿Qué resultado concreto esperamos de esta incorporación? *</label>
+              <select class="select" id="s-va-result-preset" style="margin-bottom:6px;cursor:pointer">
+                <option value="">Seleccionar resultado habitual o escribir detalle abajo…</option>
+                <% curPresets.forEach(function (pr) { %>
+                  <option value="<%= pr %>" <%= matchedPreset === pr ? 'selected' : '' %>><%= pr %></option>
+                <% }) %>
+                <option value="__OTRO__" <%= (initRes && !matchedPreset) ? 'selected' : '' %>>OTRO / Detallar o editar manualmente abajo…</option>
+              </select>
+              <textarea class="textarea" id="s-va-result" rows="3" maxlength="600" style="min-height:74px;font-size:13px;line-height:1.45" placeholder="Escribí o ampliá el resultado concreto esperado (podés incluir varios puntos)…"><%= initRes %></textarea>
             </div>
 
             <div class="field" id="s-va-genera-wrap" style="<%= initMod === 'genera' ? '' : 'display:none;' %>margin:0">
@@ -388,7 +401,7 @@
 
             <div class="field" id="s-va-level-wrap" style="<%= initMod === 'apoya' ? '' : 'display:none;' %>margin:0">
               <label for="s-va-level" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">¿A qué nivel de puesto le libera horas? *</label>
-              <select class="input" id="s-va-level">
+              <select class="select" id="s-va-level" style="cursor:pointer">
                 <option value="">Elegir nivel de puesto</option>
                 <% vaConfig.levels.forEach(function (lvl) { %>
                   <option value="<%= lvl.id %>" data-usd="<%= lvl.hourly_usd %>" <%= curVa.freed_level === lvl.id ? 'selected' : '' %>>
@@ -405,20 +418,19 @@
           </div>
 
           <div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#fff;border:1px solid #fecdd3;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-            <div>
-              <div id="s-va-preview" style="font-size:12.5px;font-weight:800;color:#c8102e">
-                <%= curVa.summary_text || 'Completá los campos de arriba para calcular la Proyección Inicial en USD/mes.' %>
+            <div style="flex:1;min-width:200px">
+              <div id="s-va-preview" style="font-size:12.5px;font-weight:800;color:#c8102e;line-height:1.4">
+                <%= curVa.summary_text || 'Seleccioná o escribí el resultado esperado y los valores para calcular la Proyección Inicial en USD/mes.' %>
               </div>
               <div style="font-size:11px;color:#64748b;margin-top:2px">Se guarda automáticamente al firmar (o podés guardarlo ahora con el botón).</div>
             </div>
             <button class="btn btn--soft btn--sm" type="button" id="btn-save-signer-va">Guardar en carátula</button>
           </div>
           <p class="modal__error" id="signer-va-error" role="alert" style="margin-top:8px"></p>
-      <% } %>
 
       <% if (showOpenVa) { %>
         </div>
-      <% } else if (!curVa.valid && !gsb.value_added) { %>
+      <% } else { %>
           </div>
         </details>
       <% } %>
@@ -611,7 +623,8 @@
     signed: <%- JSON.stringify(Boolean(signed)) %>,
     rejected: <%- JSON.stringify(Boolean(rejected)) %>,
     isLeader: <%- JSON.stringify(Boolean(typeof isLeader !== 'undefined' && isLeader)) %>,
-    hasExistingVa: <%- JSON.stringify(Boolean((gsb && gsb.va && gsb.va.valid) || (gsb && gsb.value_added))) %>
+    hasExistingVa: <%- JSON.stringify(Boolean((gsb && gsb.va && gsb.va.valid) || (gsb && gsb.value_added))) %>,
+    vaResultPresets: <%- JSON.stringify((typeof vaResultPresets !== 'undefined' && vaResultPresets) ? vaResultPresets : { genera: [], apoya: [] }).replace(/</g, '\\u003c') %>
   };
 </script>
 <script src="/vendor/signature_pad.umd.min.js" defer></script>
