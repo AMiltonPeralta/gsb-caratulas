@@ -384,8 +384,19 @@
         <% }) %>
 
         <% if (!isRejected) { %>
-        <details class="add-signer" <%= requests.length === 0 ? 'open' : '' %>>
+        <details class="add-signer" <%= (requests.length === 0 || !gsbCompleteness.complete) ? 'open' : '' %>>
           <summary>Agregar firmante</summary>
+          <% if (!gsbCompleteness.complete) { %>
+            <div class="flash flash--warn" style="margin:10px 0 4px;border-left:4px solid #c8102e">
+              <div>
+                <strong>Para poder agregar firmantes primero completá en la carátula:</strong>
+                <ul style="margin:6px 0 8px 18px;padding:0">
+                  <% gsbCompleteness.required.forEach(function (item) { %><li><%= item %></li><% }) %>
+                </ul>
+                <a class="btn btn--sm" href="/admin/candidatos/<%= candidate.id %>/caratula#va-section" style="background:#0f172a;color:#fff;font-weight:700">Ir a completar la carátula</a>
+              </div>
+            </div>
+          <% } %>
           <form class="add-signer__form" method="post" action="/admin/candidatos/<%= candidate.id %>/firmantes">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <div class="form-grid">
