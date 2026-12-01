@@ -27,7 +27,8 @@ import {
 } from '../util.js';
 import { summaryHtml, shortHash } from '../format.js';
 import { coverFieldValue } from '../config.js';
-import { coverView, formatMoney, isDirectorio, matchSignatureBlocks, sourcesOf, GSB_SOURCES } from '../gsb.js';
+import { coverView, formatMoney, isDirectorio, isLeaderSigner, matchSignatureBlocks, sourcesOf, GSB_SOURCES } from '../gsb.js';
+import { getVaConfig, computeValueAdded, suggestVaModality } from '../catalogs.js';
 import { sameOrigin } from '../auth.js';
 import { rateLimit, fileHeaders } from '../security.js';
 
@@ -114,6 +115,9 @@ function baseData(req, request) {
       !request.signature &&
       !candidate.rejected_at &&
       !['expired', 'revoked'].includes(request.effective_status),
+    isLeader: isLeaderSigner(request.signer, candidate),
+    vaConfig: getVaConfig(),
+    suggestedVaModality: suggestVaModality(`${candidate.area || ''} ${candidate.sector || ''}`),
   };
 }
 
@@ -245,6 +249,49 @@ router.post('/f/:token/firmar', sameOrigin, rateLimit({ windowMs: 10 * 60 * 1000
 
     const png = parseDataUrl(req.body?.signature);
     if (!png) return res.status(400).json({ error: 'La firma no llegó en un formato válido. Probá de nuevo.' });
+
+    // Valor Agregado Esperado en USD (cargado por el Líder directo al firmar)
+    const vaCfg = getVaConfig();
+    const existingVa = computeValueAdded(candidate.va_json, vaCfg);
+    const hasLegacyVa = Boolean(String(candidate.value_added ?? '').trim());
+    const submittedVa = req.body?.va && typeof req.body.va === 'object'
+      ? computeValueAdded(req.body.va, vaCfg)
+      : null;
+
+    if (isLeaderSigner(request.signer, candidate) && !(submittedVa && submittedVa.valid) && !existingVa.valid && !hasLegacyVa) {
+      return res.status(400).json({
+        error: 'Como Líder directo, completá primero el Valor Agregado Esperado en USD en la carátula antes de firmar.',
+        needsVa: true,
+      });
+    }
+
+    if (submittedVa && submittedVa.valid) {
+      const vaJsonStr = JSON.stringify(submittedVa);
+      let nextDraft = candidate.cover_draft_json;
+      if (nextDraft) {
+        try {
+          const parsedDraft = JSON.parse(nextDraft);
+          parsedDraft.va_json = vaJsonStr;
+          parsedDraft.value_added = submittedVa.summary_text;
+          nextDraft = JSON.stringify(parsedDraft);
+        } catch {}
+      }
+      q.run(
+        'UPDATE candidates SET va_json = ?, value_added = ?, cover_draft_json = ?, updated_at = ? WHERE id = ?',
+        vaJsonStr,
+        submittedVa.summary_text,
+        nextDraft,
+        nowIso(),
+        candidate.id,
+      );
+      audit({
+        candidateId: request.candidate_id,
+        requestId: request.id,
+        event: 'va_completed_by_signer',
+        detail: `${request.signer?.name ?? 'Líder'} registró ${submittedVa.summary_text}`,
+        req,
+      });
+    }
 
     if (!fs.existsSync(config.uploadDir)) fs.mkdirSync(config.uploadDir, { recursive: true });
     const imagePath = saveSignatureImage(request.id, png);
@@ -451,6 +498,71 @@ router.post(
 
       scheduleCloudSync();
       return res.json({ ok: true, createdAt, authorName, observation });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+/*
+ * Guardado directo del Valor Agregado Esperado en USD por el Líder desde /f/:token
+ * antes o durante el acto de firma.
+ */
+router.post(
+  '/f/:token/valor-agregado',
+  sameOrigin,
+  rateLimit({ windowMs: 10 * 60 * 1000, max: 30, message: 'Demasiados intentos. Esperá unos minutos y volvé a probar.' }),
+  express.json({ limit: '16kb' }),
+  async (req, res, next) => {
+    try {
+      const request = getRequestByToken(String(req.params.token).slice(0, 120));
+      if (!request) return res.status(404).json({ error: 'Link inválido.' });
+      const candidate = getCandidate(request.candidate_id);
+      if (!candidate) return res.status(404).json({ error: 'El expediente no está disponible.' });
+      if (candidate.rejected_at) return res.status(409).json({ error: 'El proceso está cerrado.' });
+      if (['expired', 'revoked'].includes(request.effective_status)) {
+        return res.status(410).json({ error: 'Este link ya no está activo.' });
+      }
+
+      const va = computeValueAdded(req.body?.va || req.body, getVaConfig());
+      if (!va.valid) {
+        return res.status(400).json({ error: 'Completá la modalidad, el resultado esperado y el monto u horas ahorradas.' });
+      }
+
+      const vaJsonStr = JSON.stringify(va);
+      let nextDraft = candidate.cover_draft_json;
+      if (nextDraft) {
+        try {
+          const parsedDraft = JSON.parse(nextDraft);
+          parsedDraft.va_json = vaJsonStr;
+          parsedDraft.value_added = va.summary_text;
+          nextDraft = JSON.stringify(parsedDraft);
+        } catch {}
+      }
+
+      q.run(
+        'UPDATE candidates SET va_json = ?, value_added = ?, cover_draft_json = ?, updated_at = ? WHERE id = ?',
+        vaJsonStr,
+        va.summary_text,
+        nextDraft,
+        nowIso(),
+        candidate.id,
+      );
+
+      audit({
+        candidateId: candidate.id,
+        requestId: request.id,
+        event: 'va_completed_by_signer',
+        detail: `${request.signer?.name ?? 'Firmante'} cargó ${va.summary_text}`,
+        req,
+      });
+
+      try {
+        await renderCandidatePdf(candidate.id, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
+      } catch {}
+
+      scheduleCloudSync();
+      return res.json({ ok: true, va });
     } catch (err) {
       return next(err);
     }

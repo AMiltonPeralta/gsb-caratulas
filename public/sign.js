@@ -173,6 +173,132 @@
 
   if (cfg.signed) return;
 
+  /* Valor Agregado Esperado en USD (cargado por el Líder al firmar) */
+  const vaCard = document.getElementById('leader-va-card');
+  const vaResultIn = document.getElementById('s-va-result');
+  const vaUsdIn = document.getElementById('s-va-usd');
+  const vaLevelSel = document.getElementById('s-va-level');
+  const vaHoursIn = document.getElementById('s-va-hours');
+  const vaPreviewEl = document.getElementById('s-va-preview');
+  const vaBadgeEl = document.getElementById('s-va-badge');
+  const vaErrorEl = document.getElementById('signer-va-error');
+  const vaSaveBtn = document.getElementById('btn-save-signer-va');
+  const coverVaCell = document.getElementById('cover-va-cell');
+
+  function showVaError(msg) {
+    if (!vaErrorEl) return;
+    vaErrorEl.textContent = msg || '';
+    vaErrorEl.classList.toggle('is-visible', Boolean(msg));
+  }
+
+  function currentSignerVa() {
+    if (!vaCard) return null;
+    const modRadio = document.querySelector('input[name="s_va_modality"]:checked');
+    const modality = modRadio ? modRadio.value : 'apoya';
+    const expected_result = (vaResultIn?.value || '').trim();
+    const monthly_usd = (vaUsdIn?.value || '').replace(/[^\d.]/g, '');
+    const freed_level = vaLevelSel?.value || '';
+    const hours_saved = (vaHoursIn?.value || '').replace(/[^\d.]/g, '');
+    let usd = 0;
+    if (modality === 'genera') {
+      usd = Math.round(Number(monthly_usd) || 0);
+    } else {
+      const opt = vaLevelSel?.options[vaLevelSel.selectedIndex];
+      const hUsd = Number(opt?.dataset?.usd || 0);
+      usd = Math.round((Number(hours_saved) || 0) * hUsd);
+    }
+    const valid = Boolean(
+      expected_result &&
+      usd > 0 &&
+      (modality === 'genera' || (freed_level && Number(hours_saved) > 0)),
+    );
+    const summary = valid
+      ? `Proyección inicial: USD ${usd.toLocaleString('es-AR')}/mes (${expected_result})`
+      : '';
+    return {
+      modality,
+      expected_result,
+      monthly_usd,
+      freed_level,
+      hours_saved,
+      computed_usd: usd,
+      valid,
+      summary,
+    };
+  }
+
+  function refreshVaUi() {
+    if (!vaCard) return;
+    const v = currentSignerVa();
+    if (!v) return;
+    document.querySelectorAll('[data-s-va-card]').forEach((lbl) => {
+      lbl.style.borderColor = lbl.dataset.sVaCard === v.modality ? '#c8102e' : '#cbd5e1';
+    });
+    const genWrap = document.getElementById('s-va-genera-wrap');
+    const lvlWrap = document.getElementById('s-va-level-wrap');
+    const hrsWrap = document.getElementById('s-va-hours-wrap');
+    if (genWrap) genWrap.style.display = v.modality === 'genera' ? '' : 'none';
+    if (lvlWrap) lvlWrap.style.display = v.modality === 'apoya' ? '' : 'none';
+    if (hrsWrap) hrsWrap.style.display = v.modality === 'apoya' ? '' : 'none';
+
+    if (vaPreviewEl) {
+      vaPreviewEl.textContent = v.valid
+        ? v.summary
+        : v.computed_usd > 0
+          ? `USD ${v.computed_usd.toLocaleString('es-AR')}/mes (falta describir el resultado esperado)`
+          : 'Completá los campos de arriba para calcular la Proyección Inicial en USD/mes.';
+    }
+    if (coverVaCell && v.valid) {
+      coverVaCell.textContent = v.summary;
+      coverVaCell.classList.remove('gsb-field__value--empty');
+    }
+    if (vaBadgeEl) {
+      vaBadgeEl.textContent = v.valid ? `✓ USD ${v.computed_usd.toLocaleString('es-AR')}/mes listo` : 'Requerido al firmar';
+      vaBadgeEl.className = `pill ${v.valid ? 'pill--signed' : 'pill--sent'}`;
+    }
+    if (v.valid) showVaError('');
+  }
+
+  if (vaCard) {
+    document.querySelectorAll('input[name="s_va_modality"]').forEach((r) => r.addEventListener('change', refreshVaUi));
+    [vaResultIn, vaUsdIn, vaLevelSel, vaHoursIn].forEach((el) => {
+      el?.addEventListener('input', refreshVaUi);
+      el?.addEventListener('change', refreshVaUi);
+    });
+    refreshVaUi();
+
+    vaSaveBtn?.addEventListener('click', async () => {
+      const v = currentSignerVa();
+      if (!v || !v.valid) {
+        showVaError('Completá el resultado esperado y el monto en USD (o nivel + horas ahorradas).');
+        vaResultIn?.focus();
+        return;
+      }
+      vaSaveBtn.disabled = true;
+      const orig = vaSaveBtn.textContent;
+      vaSaveBtn.textContent = 'Guardando…';
+      try {
+        const res = await fetch(cfg.vaEndpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ va: v }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'No se pudo guardar.');
+        cfg.hasExistingVa = true;
+        vaSaveBtn.textContent = '✓ Guardado';
+        setTimeout(() => {
+          vaSaveBtn.textContent = orig;
+          vaSaveBtn.disabled = false;
+        }, 1800);
+      } catch (err) {
+        showVaError(err.message || 'No se pudo guardar.');
+        vaSaveBtn.textContent = orig;
+        vaSaveBtn.disabled = false;
+      }
+    });
+  }
+
   /* Modal de firma */
   const modal = document.getElementById('sign-modal');
   const openBtn = document.getElementById('open-sign');
@@ -232,6 +358,17 @@
   }
 
   function openModal() {
+    if (cfg.isLeader) {
+      const v = currentSignerVa();
+      if (!(v && v.valid) && !cfg.hasExistingVa) {
+        activate('caratula');
+        if (vaCard && vaCard.tagName === 'DETAILS') vaCard.open = true;
+        showVaError('Como Líder directo, completá primero el Valor Agregado Esperado en USD acá arriba antes de estampar tu firma.');
+        vaCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => vaResultIn?.focus({ preventScroll: true }), 350);
+        return;
+      }
+    }
     lastFocus = document.activeElement;
     modal.hidden = false;
     modal.classList.add('is-open');
@@ -309,6 +446,15 @@
       return;
     }
 
+    const vaState = currentSignerVa();
+    if (cfg.isLeader && !(vaState && vaState.valid) && !cfg.hasExistingVa) {
+      closeModal();
+      activate('caratula');
+      showVaError('Completá el Valor Agregado Esperado en USD antes de firmar.');
+      vaCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
     submitting = true;
     const original = confirmBtn.textContent;
     confirmBtn.disabled = true;
@@ -322,6 +468,7 @@
           signature: pad.toDataURL('image/png'),
           accepted: true,
           dni,
+          va: vaState && vaState.valid ? vaState : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));

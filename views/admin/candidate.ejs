@@ -22,7 +22,7 @@
       <% if (ok === 'confirmacion-invalida') { %>Para eliminar el expediente hay que escribir el nombre completo tal como figura en la carátula. No se borró nada.<% } %>
       <% if (ok === 'firmado-no-eliminable') { %>Este expediente tiene firmas registradas y no se puede eliminar: la firma es evidencia del proceso.<% } %>
       <% if (ok === 'caratula') { %>La carátula GSB se guardó y el PDF se regeneró.<% } %>
-      <% if (ok === 'caratula-incompleta') { %>Antes de agregar firmantes completá los datos obligatorios de la carátula: postulante, sucursal, fuente de reclutamiento, tipo de puesto y Valor Agregado Esperado en USD.<% } %>
+      <% if (ok === 'caratula-incompleta') { %>Antes de agregar firmantes completá los datos básicos de la carátula: postulante, sucursal, fuente de reclutamiento y tipo de puesto.<% } %>
       <% if (ok === 'rol-ocupado') { %>Ese rol ya tiene una firma o un link activo en esta carátula. Elegí otro rol o anulá el link existente.<% } %>
       <% if (ok === 'sin-nombre') { %>Escribí el nombre del firmante para generar el link.<% } %>
       <% if (ok === 'rechazado') { %>Este candidato fue rechazado por el Directorio: no se pueden generar ni reactivar links, ni editar la carátula.<% } %>
@@ -162,7 +162,7 @@
               <div class="kv__row"><dt class="kv__label">Fuentes</dt><dd class="kv__value"><%= gsb.sources.length ? gsb.sources.join(', ') : '—' %></dd></div>
               <div class="kv__row"><dt class="kv__label">Tipo de puesto</dt><dd class="kv__value"><%= gsb.position_type_label || '—' %></dd></div>
               <div class="kv__row"><dt class="kv__label">Sueldo bruto</dt><dd class="kv__value"><%= gsb.is_pasante ? 'No aplica' : (gsb.gross_salary ? formatMoney(gsb.gross_salary) : '—') %></dd></div>
-              <div class="kv__row"><dt class="kv__label">Valor Agregado</dt><dd class="kv__value"><%= gsb.va_display || '—' %></dd></div>
+              <div class="kv__row"><dt class="kv__label">Valor Agregado</dt><dd class="kv__value"><%= gsb.va_display || 'Lo completa el Líder al firmar' %></dd></div>
             </dl>
           </div>
           <div class="summary-editor__bar" style="margin-top:14px">

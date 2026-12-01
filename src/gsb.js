@@ -86,6 +86,23 @@ export function isDirectorio(signer) {
   return (signer?.scope || 'central') === 'central' && normalizeRole(signer?.role) === 'directorio';
 }
 
+/** Determina si el firmante es el Líder directo / Tutor / Coordinador (quien completa Valor Agregado al firmar). */
+export function isLeaderSigner(signer, candidate = null) {
+  const role = normalizeRole(signer?.role);
+  if (['lider', 'tutor', 'coordinador', 'jefe', 'supervisor', 'encargado'].some((k) => role.includes(k))) {
+    return true;
+  }
+  const directLeader = normalizeRole(candidate?.direct_leader);
+  const signerName = normalizeRole(signer?.name);
+  if (directLeader && signerName && signerName.length >= 4) {
+    const tokens = signerName.split(/\s+/).filter((t) => t.length >= 3);
+    if (tokens.length > 0 && tokens.every((t) => directLeader.includes(t))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Busca la solicitud que ocupa cada bloque fijo de la carátula. */
 export function matchSignatureBlocks(requests = []) {
   const used = new Set();
@@ -140,7 +157,8 @@ export function isPasanteRole(value) {
 }
 
 /**
- * Datos mínimos que pide la carátula antes de generar links de firma (incluye Valor Agregado Esperado en USD).
+ * Datos mínimos que pide la carátula a Selección antes de generar links de firma.
+ * Nota: el Valor Agregado Esperado en USD lo completa el Líder directo al momento de firmar.
  */
 export function coverCompleteness(candidate) {
   if (!candidate) return { required: [], recommended: [], complete: false };
@@ -150,12 +168,6 @@ export function coverCompleteness(candidate) {
   if (!String(candidate.branch ?? '').trim()) required.push('Sucursal / Localidad');
   if (!sourcesOf(candidate).length) required.push('Al menos una fuente de reclutamiento');
   if (!['nuevo', 'reemplazo'].includes(candidate.position_type)) required.push('Tipo de puesto (nuevo o reemplazo)');
-
-  const va = computeValueAdded(candidate.va_json);
-  const hasLegacyVa = Boolean(String(candidate.value_added ?? '').trim());
-  if (!va.valid && !hasLegacyVa) {
-    required.push('Valor Agregado Esperado en USD (modalidad, resultado esperado e importe)');
-  }
 
   const func = String(candidate.job_function ?? candidate.position ?? '').trim();
   const pasante = isPasanteRole(func);

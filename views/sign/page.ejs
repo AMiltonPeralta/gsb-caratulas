@@ -335,6 +335,95 @@
   </section>
 
   <section class="panel" id="panel-caratula" role="tabpanel" aria-labelledby="tab-caratula">
+    <% if (!signed && !rejected && typeof vaConfig !== 'undefined') { %>
+      <%
+        const curVa = (gsb && gsb.va) ? gsb.va : {};
+        const initMod = curVa.modality || (typeof suggestedVaModality !== 'undefined' ? suggestedVaModality : 'apoya');
+        const showOpenVa = Boolean(isLeader);
+      %>
+      <% if (showOpenVa) { %>
+        <div id="leader-va-card" class="summary-card" style="margin-bottom:16px;padding:16px 18px;border:1.5px solid #c8102e;background:#fffafa;scroll-margin-top:80px">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <span style="display:inline-block;background:#c8102e;color:#fff;font-size:10px;font-weight:800;letter-spacing:0.06em;padding:2px 8px;border-radius:999px;text-transform:uppercase;margin-bottom:4px">Paso previo del Líder directo</span>
+              <h2 style="font-size:15px;margin:0;color:#0f172a">Completar Valor Agregado Esperado (en USD) *</h2>
+              <p style="font-size:12px;color:#475569;margin:3px 0 0">Antes de firmar, indicá el impacto mensual estimado de esta incorporación. Se estampará automáticamente en la carátula y en el PDF firmado.</p>
+            </div>
+            <span class="pill <%= curVa.valid ? 'pill--signed' : 'pill--sent' %>" id="s-va-badge"><%= curVa.valid ? `USD ${curVa.computed_usd}/mes cargado` : 'Requerido al firmar' %></span>
+          </div>
+      <% } else if (!curVa.valid && !gsb.value_added) { %>
+        <details id="leader-va-card" class="summary-card" style="margin-bottom:16px;padding:12px 16px;border:1px solid #cbd5e1;background:#ffffff;scroll-margin-top:80px">
+          <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#0f172a">Cargar Valor Agregado Esperado en USD <span style="font-weight:400;color:#64748b;font-size:12px">(habitualmente lo completa el Líder directo al firmar)</span></summary>
+          <div style="margin-top:12px">
+      <% } %>
+
+      <% if (showOpenVa || (!curVa.valid && !gsb.value_added)) { %>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:8px;margin-bottom:12px">
+            <label style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:8px;border:1.5px solid <%= initMod === 'genera' ? '#c8102e' : '#cbd5e1' %>;background:#fff;cursor:pointer" data-s-va-card="genera">
+              <input type="radio" name="s_va_modality" value="genera" <%= initMod === 'genera' ? 'checked' : '' %> style="margin-top:3px">
+              <div>
+                <strong style="display:block;font-size:12.5px;color:#0f172a">1. Genera Resultados</strong>
+                <span style="font-size:11px;color:#64748b">Ventas, ATC, Rental, Maquinar · Ingreso mensual directo en USD.</span>
+              </div>
+            </label>
+            <label style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:8px;border:1.5px solid <%= initMod === 'apoya' ? '#c8102e' : '#cbd5e1' %>;background:#fff;cursor:pointer" data-s-va-card="apoya">
+              <input type="radio" name="s_va_modality" value="apoya" <%= initMod === 'apoya' ? 'checked' : '' %> style="margin-top:3px">
+              <div>
+                <strong style="display:block;font-size:12.5px;color:#0f172a">2. Apoya Resultados</strong>
+                <span style="font-size:11px;color:#64748b">Oficina Técnica, Sistemas, Logística, Admin, RRHH · Horas ahorradas × Valor Hora.</span>
+              </div>
+            </label>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:10px">
+            <div class="field" style="grid-column:1 / -1;margin:0">
+              <label for="s-va-result" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">¿Qué resultado concreto esperamos de esta incorporación? *</label>
+              <input class="input" id="s-va-result" maxlength="240" value="<%= curVa.expected_result || '' %>" placeholder="Ej.: Seguimiento de órdenes técnicas y liberación operativa al líder">
+            </div>
+
+            <div class="field" id="s-va-genera-wrap" style="<%= initMod === 'genera' ? '' : 'display:none;' %>margin:0">
+              <label for="s-va-usd" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">Monto mensual estimado en USD *</label>
+              <input class="input" id="s-va-usd" inputmode="decimal" value="<%= curVa.monthly_usd || '' %>" placeholder="Ej.: 1500">
+            </div>
+
+            <div class="field" id="s-va-level-wrap" style="<%= initMod === 'apoya' ? '' : 'display:none;' %>margin:0">
+              <label for="s-va-level" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">¿A qué nivel de puesto le libera horas? *</label>
+              <select class="input" id="s-va-level">
+                <option value="">Elegir nivel de puesto</option>
+                <% vaConfig.levels.forEach(function (lvl) { %>
+                  <option value="<%= lvl.id %>" data-usd="<%= lvl.hourly_usd %>" <%= curVa.freed_level === lvl.id ? 'selected' : '' %>>
+                    <%= lvl.label %> — USD <%= lvl.hourly_usd %>/h
+                  </option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="field" id="s-va-hours-wrap" style="<%= initMod === 'apoya' ? '' : 'display:none;' %>margin:0">
+              <label for="s-va-hours" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">Horas mensuales ahorradas *</label>
+              <input class="input" id="s-va-hours" inputmode="decimal" value="<%= curVa.hours_saved || '' %>" placeholder="Ej.: 25">
+            </div>
+          </div>
+
+          <div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#fff;border:1px solid #fecdd3;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div>
+              <div id="s-va-preview" style="font-size:12.5px;font-weight:800;color:#c8102e">
+                <%= curVa.summary_text || 'Completá los campos de arriba para calcular la Proyección Inicial en USD/mes.' %>
+              </div>
+              <div style="font-size:11px;color:#64748b;margin-top:2px">Se guarda automáticamente al firmar (o podés guardarlo ahora con el botón).</div>
+            </div>
+            <button class="btn btn--soft btn--sm" type="button" id="btn-save-signer-va">Guardar en carátula</button>
+          </div>
+          <p class="modal__error" id="signer-va-error" role="alert" style="margin-top:8px"></p>
+      <% } %>
+
+      <% if (showOpenVa) { %>
+        </div>
+      <% } else if (!curVa.valid && !gsb.value_added) { %>
+          </div>
+        </details>
+      <% } %>
+    <% } %>
+
     <div class="cover-wrap">
       <%- include('../partials/cover') %>
     </div>
@@ -516,10 +605,13 @@
     token: <%- JSON.stringify(token) %>,
     signerName: <%- JSON.stringify(request.signer.name).replace(/</g, '\\u003c') %>,
     endpoint: <%- JSON.stringify(`/f/${token}/firmar`) %>,
+    vaEndpoint: <%- JSON.stringify(`/f/${token}/valor-agregado`) %>,
     observeEndpoint: <%- JSON.stringify(`/f/${token}/observar`) %>,
     rejectEndpoint: <%- JSON.stringify(`/f/${token}/rechazar`) %>,
     signed: <%- JSON.stringify(Boolean(signed)) %>,
-    rejected: <%- JSON.stringify(Boolean(rejected)) %>
+    rejected: <%- JSON.stringify(Boolean(rejected)) %>,
+    isLeader: <%- JSON.stringify(Boolean(typeof isLeader !== 'undefined' && isLeader)) %>,
+    hasExistingVa: <%- JSON.stringify(Boolean((gsb && gsb.va && gsb.va.valid) || (gsb && gsb.value_added))) %>
   };
 </script>
 <script src="/vendor/signature_pad.umd.min.js" defer></script>

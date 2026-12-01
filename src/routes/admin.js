@@ -686,7 +686,13 @@ router.get('/admin/candidatos/:id/caratula', requireAdmin, (req, res, next) => {
   if (candidate.cover_draft_json) {
     try {
       const draft = JSON.parse(candidate.cover_draft_json);
+      const savedVa = computeValueAdded(candidate.va_json);
+      const draftVa = computeValueAdded(draft.va_json);
       mergedCandidate = { ...mergedCandidate, ...draft };
+      if (savedVa.valid && !draftVa.valid) {
+        mergedCandidate.va_json = candidate.va_json;
+        mergedCandidate.value_added = candidate.value_added;
+      }
       if (Array.isArray(draft.sources) && draft.sources.length) {
         mergedCandidate.recruitment_sources = JSON.stringify(draft.sources);
       }

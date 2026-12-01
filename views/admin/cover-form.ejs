@@ -341,11 +341,11 @@
       </div>
     </section>
 
-    <!-- SECCIÓN B (OBSERVACIÓN 14): VALOR AGREGADO ESPERADO EN USD (OBLIGATORIO) -->
+    <!-- SECCIÓN B (OBSERVACIÓN 14): VALOR AGREGADO ESPERADO EN USD (LO COMPLETA EL LÍDER AL FIRMAR) -->
     <section class="gsb-sec" id="va-section" style="scroll-margin-top:90px">
-      <div class="gsb-sec__title"><span class="gsb-num">4</span> Valor Agregado Esperado · Proyección Inicial en USD *</div>
+      <div class="gsb-sec__title"><span class="gsb-num">4</span> Valor Agregado Esperado · Proyección Inicial en USD (lo completa el Líder al firmar)</div>
       <div class="gsb-sec__body">
-        <p class="hint" style="margin:0 0 12px">Toda incorporación cuantifica su impacto económico mensual proyectado en USD antes de enviar a firma (Tipo de cambio vigente: <b>1 USD = $<%= vaConfig.usd_rate.toLocaleString('es-AR') %> ARS</b> · <a href="/admin/parametros">ajustar escala</a>).</p>
+        <p class="hint" style="margin:0 0 12px"><strong>Opcional acá para Selección:</strong> podés dejarlo vacío para que lo complete directamente el <strong>Líder directo</strong> cuando abra su link de firma, o precargarlo/editarlo acá si lo necesitás (Tipo de cambio vigente: <b>1 USD = $<%= vaConfig.usd_rate.toLocaleString('es-AR') %> ARS</b> · <a href="/admin/parametros">ajustar escala</a>).</p>
 
         <div class="va-mode-cards" id="va-mode-cards">
           <label class="va-mode-card<%= va.modality === 'genera' ? ' is-active' : '' %>">
