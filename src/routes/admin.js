@@ -35,7 +35,7 @@ import {
   activeSessionCount,
 } from '../auth.js';
 import { totpEnabled, verifyTotp, authenticateUser } from '../passwords.js';
-import { scheduleCloudSync, importSnapshot, initCloudSync } from '../cloud-sync.js';
+import { scheduleCloudSync, performCloudSync, importSnapshot, initCloudSync } from '../cloud-sync.js';
 import { getAssistantResponse } from '../assistant-knowledge.js';
 import { fileHeaders } from '../security.js';
 import {
@@ -1367,17 +1367,19 @@ router.post(
       const text = cleanText(req.body.summary, 8000);
       q.run('UPDATE candidates SET summary_text = ?, summary_source = ?, updated_at = ? WHERE id = ?', text, 'manual', nowIso(), candidate.id);
       audit({ candidateId: candidate.id, event: 'summary_edited', req });
+      scheduleCloudSync();
       return res.json({ ok: true, summary: text, saved: true });
     }
     const cvText = await extractCvText(ensureCvFile(candidate), candidate.cv_mime);
     const result = await summarizeCandidate(candidate, cvText);
     q.run('UPDATE candidates SET summary_text = ?, summary_source = ?, updated_at = ? WHERE id = ?', result.text, result.provider, nowIso(), candidate.id);
     audit({ candidateId: candidate.id, event: 'summary_generated', detail: `${result.provider}/${result.model}`, req });
+    scheduleCloudSync();
     return res.json({ ok: true, summary: result.text, provider: result.provider, model: result.model, cvChars: cvText.length });
   }),
 );
 
-router.post('/admin/candidatos/:id/firmantes', requireAdmin, sameOrigin, requireCsrf, (req, res) => {
+router.post('/admin/candidatos/:id/firmantes', requireAdmin, sameOrigin, requireCsrf, wrap(async (req, res) => {
   const candidate = getCandidate(Number(req.params.id));
   if (!candidate) return res.status(404).end();
   if (candidate.rejected_at) {
@@ -1448,6 +1450,8 @@ router.post('/admin/candidatos/:id/firmantes', requireAdmin, sameOrigin, require
     nowIso(),
   );
 
+  q.run('UPDATE candidates SET updated_at = ? WHERE id = ?', nowIso(), candidate.id);
+
   audit({
     candidateId: candidate.id,
     requestId,
@@ -1455,8 +1459,11 @@ router.post('/admin/candidatos/:id/firmantes', requireAdmin, sameOrigin, require
     detail: `${name}${dni ? ` (DNI ${dni})` : ''} (${scopeLabel(scope)} — ${role})`,
     req,
   });
-  res.redirect(`/admin/candidatos/${candidate.id}?ok=firmante`);
-});
+
+  // Persistencia inmediata en la nube antes de mostrar el link para que jamás se pierda tras un reinicio
+  await performCloudSync();
+  return res.redirect(`/admin/candidatos/${candidate.id}?ok=firmante`);
+}));
 
 router.get('/admin/candidatos/:id/firma/:signatureId.png', requireAdmin, (req, res, next) => {
   try {
@@ -1488,6 +1495,7 @@ router.post('/admin/api/requests/:id/sent', requireAdmin, sameOrigin, requireCsr
   if (!request.sent_at) {
     q.run('UPDATE signature_requests SET sent_at = ? WHERE id = ?', nowIso(), request.id);
     audit({ candidateId: request.candidate_id, requestId: request.id, event: 'link_shared', detail: 'Link compartido por WhatsApp', req });
+    scheduleCloudSync();
   }
   res.json({ ok: true });
 });
@@ -1499,6 +1507,7 @@ router.post('/admin/requests/:id/revocar', requireAdmin, sameOrigin, requireCsrf
   const { changes } = q.run('UPDATE signature_requests SET status = ? WHERE id = ? AND status != ?', 'revoked', request.id, 'signed');
   if (!changes) return res.redirect(`/admin/candidatos/${request.candidate_id}?ok=firmado-no-anulable`);
   audit({ candidateId: request.candidate_id, requestId: request.id, event: 'request_revoked', detail: 'Solicitud anulada por Yohita', req });
+  scheduleCloudSync();
   res.redirect(`/admin/candidatos/${request.candidate_id}?ok=anulado`);
 });
 
@@ -1513,6 +1522,7 @@ router.post('/admin/requests/:id/reenviar', requireAdmin, sameOrigin, requireCsr
   const { changes } = q.run('UPDATE signature_requests SET expires_at = ?, status = ? WHERE id = ? AND status != ?', expiresAt, 'pending', request.id, 'signed');
   if (!changes) return res.redirect(`/admin/candidatos/${request.candidate_id}?ok=firmado-no-anulable`);
   audit({ candidateId: request.candidate_id, requestId: request.id, event: 'request_extended', detail: `Nuevo vencimiento ${expiresAt}`, req });
+  scheduleCloudSync();
   res.redirect(`/admin/candidatos/${request.candidate_id}?ok=reenviado`);
 });
 
@@ -1535,7 +1545,7 @@ async function refreshPdfAfterSignatureRemoval(candidateId, req) {
   } catch (err) {
     console.warn('[admin] no se pudo regenerar el PDF tras borrar firma:', err.message);
   }
-  scheduleCloudSync();
+  await performCloudSync();
 }
 
 /*

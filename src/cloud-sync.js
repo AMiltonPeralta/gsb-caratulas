@@ -207,18 +207,57 @@ export async function initCloudSync() {
  * Programa una sincronización con GitHub (con debounce de 2 segundos)
  * para no saturar la API si se hacen múltiples cambios seguidos.
  */
+let syncChain = Promise.resolve(false);
+
 export function scheduleCloudSync() {
   if (!GITHUB_TOKEN) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(async () => {
-    await performCloudSync();
-  }, 2000);
+  syncTimer = setTimeout(() => {
+    performCloudSync().catch(() => {});
+  }, 1500);
 }
 
 /**
- * Realiza la subida inmediata del snapshot a GitHub.
+ * Descarga el respaldo más reciente de GitHub bajo demanda (por ejemplo si
+ * un link recién generado llegó a otra instancia o tras un reinicio).
  */
-export async function performCloudSync() {
+let lastPullAt = 0;
+export async function pullLatestFromCloud() {
+  if (!GITHUB_TOKEN) return false;
+  if (Date.now() - lastPullAt < 3000) return false;
+  lastPullAt = Date.now();
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/${BACKUP_PATH}?t=${Date.now()}`, {
+      headers: {
+        'Authorization': `Bearer ${GITHUB_TOKEN}`,
+        'User-Agent': 'GSB-CloudSync',
+        'Accept': 'application/vnd.github.raw',
+        'Cache-Control': 'no-cache',
+      },
+    });
+    if (!res.ok) return false;
+    const remoteJson = JSON.parse(await res.text());
+    if (snapshotCandidateCount(remoteJson) > 0) {
+      importSnapshot(remoteJson);
+      return true;
+    }
+  } catch (err) {
+    console.warn('[cloud-sync] pullLatestFromCloud aviso:', err.message);
+  }
+  return false;
+}
+
+/**
+ * Realiza la subida inmediata y encolada del snapshot a GitHub.
+ */
+export function performCloudSync() {
+  if (!GITHUB_TOKEN) return Promise.resolve(false);
+  clearTimeout(syncTimer);
+  syncChain = syncChain.catch(() => false).then(() => doPerformCloudSync());
+  return syncChain;
+}
+
+async function doPerformCloudSync() {
   if (!GITHUB_TOKEN) return false;
   try {
     const snapshot = exportSnapshot();
@@ -240,12 +279,12 @@ export async function performCloudSync() {
 
     const contentB64 = Buffer.from(JSON.stringify(snapshot)).toString('base64');
 
-    // Hasta 3 intentos: si GitHub responde conflicto (sha viejo) se vuelve a pedir el sha y se reintenta,
-    // para que un guardado nunca quede sin respaldar hasta el próximo cambio.
+    // Hasta 3 intentos: si GitHub responde conflicto (sha viejo) se vuelve a pedir el sha y se reintenta.
+    // Incluye [skip render] [skip ci] para que Render NO reinicie el servidor en cada respaldo automático.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const sha = await getRemoteFileSha(BACKUP_PATH);
       const body = {
-        message: `respaldo automático [${nowIso()}] · ${candCount} candidatos`,
+        message: `respaldo automático [${nowIso()}] · ${candCount} candidatos [skip render] [skip ci]`,
         content: contentB64,
         ...(sha ? { sha } : {})
       };

@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { q, audit } from '../db.js';
-import { scheduleCloudSync } from '../cloud-sync.js';
+import { scheduleCloudSync, performCloudSync, pullLatestFromCloud } from '../cloud-sync.js';
 import {
   getCandidate,
   getRequestByToken,
@@ -150,9 +150,24 @@ function renderSignPage(req, res, request, { rejected = false } = {}) {
   });
 }
 
-router.get('/f/:token', (req, res, next) => {
+function cleanToken(raw) {
+  return String(raw ?? '').trim().replace(/[.,;:!?)+>\]"']+$/g, '').slice(0, 120);
+}
+
+async function resolveRequestByToken(raw) {
+  const token = cleanToken(raw);
+  if (!token) return null;
+  let reqRow = getRequestByToken(token);
+  if (!reqRow) {
+    const pulled = await pullLatestFromCloud();
+    if (pulled) reqRow = getRequestByToken(token);
+  }
+  return reqRow;
+}
+
+router.get('/f/:token', async (req, res, next) => {
   try {
-    const request = getRequestByToken(String(req.params.token).slice(0, 120));
+    const request = await resolveRequestByToken(req.params.token);
     if (!request) {
       return invalid(res, 404, {
         title: 'Este link no es válido',
@@ -208,7 +223,7 @@ router.get('/f/:token', (req, res, next) => {
 
 router.post('/f/:token/firmar', sameOrigin, rateLimit({ windowMs: 10 * 60 * 1000, max: 30, message: 'Demasiados intentos. Esperá unos minutos y volvé a probar.' }), express.json({ limit: '3mb' }), async (req, res, next) => {
   try {
-    const token = String(req.params.token).slice(0, 120);
+    const token = cleanToken(req.params.token);
     const key = `${req.ip}:${token.slice(-12)}`;
     const now = Date.now();
     const entry = attempts.get(key) ?? { count: 0, first: now };
@@ -222,7 +237,7 @@ router.post('/f/:token/firmar', sameOrigin, rateLimit({ windowMs: 10 * 60 * 1000
       return res.status(429).json({ error: 'Demasiados intentos. Esperá unos minutos y volvé a probar.' });
     }
 
-    const request = getRequestByToken(token);
+    const request = await resolveRequestByToken(token);
     if (!request) return res.status(404).json({ error: 'Link inválido.' });
     const candidate = getCandidate(request.candidate_id);
     if (candidate?.rejected_at) {
@@ -346,7 +361,7 @@ router.post('/f/:token/firmar', sameOrigin, rateLimit({ windowMs: 10 * 60 * 1000
       audit({ candidateId: request.candidate_id, requestId: request.id, event: 'candidate_fully_signed', detail: 'Todas las firmas completas', req });
     }
 
-    scheduleCloudSync();
+    await performCloudSync();
 
     return res.json({
       ok: true,
@@ -354,7 +369,7 @@ router.post('/f/:token/firmar', sameOrigin, rateLimit({ windowMs: 10 * 60 * 1000
       signatureHash,
       signedAt,
       signedAtLabel: formatDateTime(signedAt),
-      downloadUrl: `/f/${token}/firmado.pdf`,
+      downloadUrl: `/f/${request.token}/firmado.pdf`,
     });
   } catch (err) {
     return next(err);
@@ -373,7 +388,7 @@ router.post(
   express.json({ limit: '16kb' }),
   async (req, res, next) => {
     try {
-      const request = getRequestByToken(String(req.params.token).slice(0, 120));
+      const request = await resolveRequestByToken(req.params.token);
       if (!request) return res.status(404).json({ error: 'Link inválido.' });
 
       const candidate = getCandidate(request.candidate_id);
@@ -436,6 +451,7 @@ router.post(
         console.warn('[rechazo] no se pudo regenerar el PDF con el rechazo:', err.message);
       }
 
+      await performCloudSync();
       return res.json({ ok: true, rejectedAt, rejectedBy, reason, revoked: revoked.changes });
     } catch (err) {
       return next(err);
@@ -454,7 +470,7 @@ router.post(
   express.json({ limit: '16kb' }),
   async (req, res, next) => {
     try {
-      const request = getRequestByToken(String(req.params.token).slice(0, 120));
+      const request = await resolveRequestByToken(req.params.token);
       if (!request) return res.status(404).json({ error: 'Link inválido.' });
 
       const candidate = getCandidate(request.candidate_id);
@@ -515,7 +531,7 @@ router.post(
   express.json({ limit: '16kb' }),
   async (req, res, next) => {
     try {
-      const request = getRequestByToken(String(req.params.token).slice(0, 120));
+      const request = await resolveRequestByToken(req.params.token);
       if (!request) return res.status(404).json({ error: 'Link inválido.' });
       const candidate = getCandidate(request.candidate_id);
       if (!candidate) return res.status(404).json({ error: 'El expediente no está disponible.' });
@@ -569,9 +585,9 @@ router.post(
   },
 );
 
-router.get('/f/:token/foto', (req, res, next) => {
+router.get('/f/:token/foto', async (req, res, next) => {
   try {
-    const request = getRequestByToken(String(req.params.token).slice(0, 120));
+    const request = await resolveRequestByToken(req.params.token);
     if (linkBlocked(request)) return res.status(410).end();
     const candidate = getCandidate(request.candidate_id);
     if (!candidate) return res.status(404).end();
@@ -601,9 +617,9 @@ router.get('/f/:token/foto', (req, res, next) => {
   }
 });
 
-router.get('/f/:token/cv', (req, res, next) => {
+router.get('/f/:token/cv', async (req, res, next) => {
   try {
-    const request = getRequestByToken(String(req.params.token).slice(0, 120));
+    const request = await resolveRequestByToken(req.params.token);
     if (linkBlocked(request)) return res.status(410).send('Este link ya no está disponible.');
     const candidate = getCandidate(request.candidate_id);
     if (!candidate) return res.status(404).send('CV no disponible');
@@ -630,7 +646,7 @@ router.get('/f/:token/cv', (req, res, next) => {
 
 router.get('/f/:token/informe-entrevista.pdf', async (req, res, next) => {
   try {
-    const request = getRequestByToken(String(req.params.token).slice(0, 120));
+    const request = await resolveRequestByToken(req.params.token);
     if (linkBlocked(request)) return res.status(410).send('Este link ya no está disponible.');
     const { bytes, filename } = await renderInterviewReportPdf(request.candidate_id);
     const disposition = req.query.download ? 'attachment' : 'inline';
@@ -643,7 +659,7 @@ router.get('/f/:token/informe-entrevista.pdf', async (req, res, next) => {
 
 router.get('/f/:token/caratula.pdf', async (req, res, next) => {
   try {
-    const request = getRequestByToken(String(req.params.token).slice(0, 120));
+    const request = await resolveRequestByToken(req.params.token);
     if (linkBlocked(request)) return res.status(410).send('Este link ya no está disponible.');
     const { bytes, hash, candidate } = await renderCandidatePdf(request.candidate_id);
     const disposition = req.query.download ? 'attachment' : 'inline';
@@ -657,7 +673,7 @@ router.get('/f/:token/caratula.pdf', async (req, res, next) => {
 
 router.get('/f/:token/firmado.pdf', async (req, res, next) => {
   try {
-    const request = getRequestByToken(String(req.params.token).slice(0, 120));
+    const request = await resolveRequestByToken(req.params.token);
     if (linkBlocked(request)) return res.status(410).send('Este link ya no está disponible.');
     const candidate = getCandidate(request.candidate_id);
     if (!candidate) return res.status(404).send('Todavía no hay un PDF firmado para este candidato.');
@@ -674,9 +690,9 @@ router.get('/f/:token/firmado.pdf', async (req, res, next) => {
   }
 });
 
-router.get('/f/:token/firma/:signatureId.png', (req, res, next) => {
+router.get('/f/:token/firma/:signatureId.png', async (req, res, next) => {
   try {
-    const request = getRequestByToken(String(req.params.token).slice(0, 120));
+    const request = await resolveRequestByToken(req.params.token);
     if (linkBlocked(request)) return res.status(410).end();
     const signature = q.get(
       `SELECT s.* FROM signatures s JOIN signature_requests r ON r.id = s.request_id

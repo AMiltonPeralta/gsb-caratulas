@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import { config } from './config.js';
 import { q } from './db.js';
 
-export function randomToken(bytes = 32) {
-  return crypto.randomBytes(bytes).toString('base64url');
+export function randomToken(bytes = 24) {
+  return crypto.randomBytes(bytes).toString('hex');
 }
 
 export function sha256(input) {
