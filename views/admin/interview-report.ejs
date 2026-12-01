@@ -3,6 +3,12 @@
 
 <%
   const f = (interviewData && interviewData.fields) ? Object.assign({}, interviewData.fields, interviewData) : (interviewData || {});
+  const initCareer = f.career || f.educationDetail || candidate.academic_degree || '';
+  const allFlatCareers = (careersCatalog && careersCatalog.flat) ? careersCatalog.flat : [];
+  const isCustomCareer = Boolean(initCareer && !allFlatCareers.some(c => c.toLowerCase() === initCareer.toLowerCase()));
+  const rawChildren = String(f.childrenHas || f.children || '').trim();
+  const initChildrenHas = /^si$|^sí$/i.test(rawChildren) ? 'SI' : (/^no$/i.test(rawChildren) ? 'NO' : (rawChildren ? 'SI' : ''));
+  const initChildrenDetail = f.childrenDetail || ((initChildrenHas === 'SI' && !/^si$|^sí$/i.test(rawChildren)) ? rawChildren : '');
 %>
 
 <style>
@@ -86,16 +92,14 @@
         <div class="interview-brand">GSB <span style="font-size:11px;color:#222;font-weight:normal">GRÚAS SAN BLAS</span></div>
       </div>
       <h1>Informe de Entrevista - Modelo de Talento GSB</h1>
-      <div class="sub">Herramienta oficial de Selección & Desarrollo · Salida ejecutiva A4</div>
+      <div class="sub">Modelo de Talento GSB 2026 · Carga única sincronizada con la Carátula de Ingreso</div>
     </div>
 
     <div class="interview-actions">
-      <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>" style="display:inline-flex;align-items:center;gap:6px">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        Volver al expediente
-      </a>
+      <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>">Volver al expediente</a>
       <button class="btn btn--primary btn--sm" type="button" id="btn-save-report">Guardar cambios</button>
-      <button class="btn btn--soft btn--sm" type="button" id="btn-print-report">Imprimir / Guardar PDF (A4)</button>
+      <a class="btn btn--soft btn--sm" href="/admin/candidatos/<%= candidate.id %>/informe-entrevista.pdf" target="_blank" rel="noopener" id="btn-download-ireport">Descargar Informe PDF</a>
+      <button class="btn btn--ghost btn--sm" type="button" id="btn-print-report">Imprimir (A4)</button>
       <button class="btn btn--ghost btn--sm" type="button" id="btn-copy-report">Copiar resumen</button>
       <span id="save-status" class="tiny" style="align-self:center;margin-left:auto;font-size:11.5px;font-weight:600"></span>
     </div>
@@ -103,6 +107,30 @@
     <div class="interview-layout">
       <!-- FORMULARIO EDITOR -->
       <div class="interview-editor">
+        <!-- 15: CV del postulante (PDF y Word .docx, extracción automática y edición manual) -->
+        <section class="interview-panel">
+          <h2>00 · CV del postulante (PDF o Word)</h2>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px">
+            <div>
+              <% if (candidate.cv_file_path || candidate.cv_file_data) { %>
+                <strong style="font-size:12.5px;color:#0f172a">✓ Archivo original conservado:</strong>
+                <span style="font-size:12px;color:#475569" id="cv-current-name"><%= candidate.cv_original_name || 'CV adjunto' %></span>
+                · <a href="/admin/candidatos/<%= candidate.id %>/cv" target="_blank" rel="noopener" style="font-size:12px;font-weight:700">Ver / descargar original</a>
+              <% } else { %>
+                <span style="font-size:12px;color:#64748b" id="cv-current-name">Todavía no hay un CV adjunto en este expediente.</span>
+              <% } %>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <input type="file" id="ir-cv-file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg" style="max-width:230px;font-size:11.5px;padding:4px">
+              <button class="btn btn--soft btn--sm" type="button" id="btn-upload-extract-cv">Subir y leer CV</button>
+            </div>
+          </div>
+          <div id="cv-extracted-box" style="<%= candidate.summary_text ? '' : 'display:none;' %>margin-top:10px;background:#fff;border:1px solid #e2e8f0;border-left:3px solid #c8102e;border-radius:6px;padding:10px 12px">
+            <div style="font-size:11px;font-weight:800;color:#c8102e;text-transform:uppercase;margin-bottom:4px">Información relevante leída del CV (podés editar cualquier campo manualmente abajo)</div>
+            <div id="cv-extracted-text" style="font-size:11.5px;color:#334155;white-space:pre-line;max-height:110px;overflow-y:auto"><%= candidate.summary_text || '' %></div>
+          </div>
+        </section>
+
         <section class="interview-panel">
           <h2>01 · Datos de entrevista y vacante</h2>
           <div class="ig">
@@ -117,49 +145,82 @@
                 <option <%= f.company === 'Otra' ? 'selected' : '' %>>Otra</option>
               </select>
             </div>
+
+            <!-- 16: Medio de reclutamiento (mismas opciones de carátula incluyendo Institutos Educativos, carga única) -->
             <div>
               <label>Medio de reclutamiento</label>
-              <select data-field="source">
+              <select data-field="source" id="i-source">
                 <option value="">Seleccionar</option>
+                <% const initSource = (/^pasant[ií]a$|^pasante$/i.test(f.source || '') ? 'Institutos Educativos' : f.source) || (sources[0] || ''); %>
                 <% GSB_SOURCES.forEach(function(s) { %>
-                  <option <%= (f.source || (sources[0] || '')) === s ? 'selected' : '' %>><%= s %></option>
+                  <option value="<%= s %>" <%= initSource === s ? 'selected' : '' %>><%= s %></option>
                 <% }) %>
-                <option <%= f.source === 'LinkedIn' ? 'selected' : '' %>>LinkedIn</option>
-                <option <%= f.source === 'Otro' ? 'selected' : '' %>>Otro</option>
               </select>
             </div>
+
             <div>
               <label>Sucursal (nómina vigente)</label>
               <select data-field="branch" id="i-branch"></select>
             </div>
+
+            <!-- 17: Función / posible vacante (con buscador + PASANTE y TÉCNICO SEGURIDAD E HIGIENE + carga única sin "Otra / Especificar") -->
             <div>
               <label>Función / posible vacante (nómina)</label>
-              <select data-field="function" id="i-function"></select>
+              <div class="gsb-combo" data-combo="functions">
+                <input data-field="function" id="i-function" autocomplete="off" placeholder="Buscar o elegir función...">
+                <div class="gsb-combo__list" hidden></div>
+              </div>
             </div>
+
             <div>
               <label>Sector (nómina)</label>
-              <select data-field="sector" id="i-sector"></select>
+              <div class="gsb-combo" data-combo="sectors">
+                <input data-field="sector" id="i-sector" autocomplete="off" placeholder="Buscar o elegir sector...">
+                <div class="gsb-combo__list" hidden></div>
+              </div>
             </div>
+
             <div>
               <label>Área (competencias GSB)</label>
               <select data-field="area" id="i-area"></select>
             </div>
-            <div><label>Fecha de entrevista</label><input type="date" data-field="date" value="<%= f.date || '' %>"></div>
+
+            <!-- 18: Fecha de entrevista con calendario interactivo -->
+            <div>
+              <label>Fecha de entrevista (calendario)</label>
+              <input type="date" data-field="date" id="i-date" value="<%= f.date || '' %>" style="cursor:pointer">
+            </div>
             <div><label>Hora</label><input type="time" data-field="time" value="<%= f.time || '' %>"></div>
+
             <div class="ifull">
               <label>Entrevistadores/as (podés ingresar varios nombres)</label>
               <textarea data-field="interviewer" rows="2" placeholder="Nombres de los entrevistadores"><%= f.interviewer || '' %></textarea>
             </div>
+
+            <!-- 19 y Sección D: Catálogo oficial de Formación Académica con buscador y opción OTRO -->
+            <div class="ifull">
+              <label>Formación académica / carrera (catálogo GSB con buscador)</label>
+              <div class="gsb-combo" data-combo="careers">
+                <input id="i-career-search" autocomplete="off" value="<%= isCustomCareer ? 'OTRO: ingreso manual' : initCareer %>" placeholder="Escribí parte del nombre para buscar carrera (ej.: Ingeniería Industrial, Técnico Mecánico)...">
+                <div class="gsb-combo__list" hidden></div>
+              </div>
+              <input id="i-career-custom" placeholder="Escribí manualmente la carrera o formación..." value="<%= isCustomCareer ? initCareer : '' %>" style="margin-top:6px;<%= isCustomCareer ? '' : 'display:none;' %>">
+              <input type="hidden" data-field="career" id="i-career-hidden" value="<%= initCareer %>">
+            </div>
+
             <div>
-              <label>Nivel educativo</label>
+              <label>Situación académica</label>
               <select data-field="education">
                 <option value="">Seleccionar</option>
-                <% ['Primario incompleto','Primario completo','Secundario incompleto','Secundario completo','Terciario en curso','Terciario completo','Universitario en curso','Universitario completo','Posgrado en curso','Posgrado completo','Otro / A validar'].forEach(function(ed) { %>
+                <% ['En curso','Graduado / Completo','Incompleto','A validar'].forEach(function(ed) { %>
                   <option <%= f.education === ed ? 'selected' : '' %>><%= ed %></option>
                 <% }) %>
+                <% if (f.education && !['En curso','Graduado / Completo','Incompleto','A validar'].includes(f.education)) { %>
+                  <option selected><%= f.education %></option>
+                <% } %>
               </select>
             </div>
-            <div><label>Formación / estudios (detalle)</label><input data-field="educationDetail" value="<%= f.educationDetail || '' %>" placeholder="Carrera, institución, situación"></div>
+
             <div>
               <label>Medio de transporte</label>
               <select data-field="transport">
@@ -170,15 +231,30 @@
               </select>
             </div>
             <div><label>Tiempo estimado de traslado</label><input data-field="commute" value="<%= f.commute || '' %>" placeholder="Ej. 30 minutos"></div>
-            <div><label>Pretensión salarial</label><input data-field="salary" value="<%= f.salary || candidate.salary || '' %>" placeholder="Monto y neto/bruto"></div>
+            <div><label>Pretensión salarial</label><input data-field="salary" value="<%= f.salary || candidate.net_salary || candidate.salary || '' %>" placeholder="Monto y neto/bruto"></div>
             <div><label>Disponibilidad de incorporación</label><input data-field="availability" value="<%= f.availability || candidate.start_date || '' %>" placeholder="Fecha / preaviso"></div>
+
             <div class="ifull">
               <label>Aspectos personales (contexto, no criterio de selección)</label>
               <div class="ig">
                 <div><label>Edad</label><input data-field="age" inputmode="numeric" value="<%= f.age || candidate.age || '' %>"></div>
                 <div><label>DNI (reservado)</label><input data-field="dni" value="<%= f.dni || '' %>"></div>
                 <div><label>Pareja</label><input data-field="partner" value="<%= f.partner || '' %>"></div>
-                <div><label>Hijos</label><input data-field="children" value="<%= f.children || '' %>"></div>
+
+                <!-- 20: Hijos SI / NO + cuántos y edades condicional -->
+                <div>
+                  <label>Hijos</label>
+                  <select data-field="childrenHas" id="i-children-has">
+                    <option value="">Seleccionar</option>
+                    <option value="NO" <%= initChildrenHas === 'NO' ? 'selected' : '' %>>NO</option>
+                    <option value="SI" <%= initChildrenHas === 'SI' ? 'selected' : '' %>>SI</option>
+                  </select>
+                </div>
+                <div id="children-detail-wrap" style="<%= initChildrenHas === 'SI' ? '' : 'display:none;' %>grid-column:span 2">
+                  <label>¿Cuántos hijos y qué edades?</label>
+                  <input data-field="childrenDetail" id="i-children-detail" value="<%= initChildrenDetail %>" placeholder="Ej.: 2 hijos (4 y 7 años)">
+                </div>
+
                 <div class="ifull"><label>Situación familiar</label><input data-field="family" value="<%= f.family || '' %>"></div>
               </div>
             </div>
@@ -190,16 +266,17 @@
         </section>
 
         <section class="interview-panel">
-          <h2>02 · Ajuste técnico y resultados</h2>
+          <h2>02 · Ajuste técnico y perfil</h2>
           <div class="ig two">
-            <div><label>Requisitos excluyentes del perfil aprobado</label><textarea data-field="requirements" placeholder="Requisitos del puesto que correspondan"><%= f.requirements || '' %></textarea></div>
+            <!-- 23: Reemplazar "Requisitos excluyentes del perfil aprobado" por "PERFIL GENERAL" -->
+            <div><label>PERFIL GENERAL</label><textarea data-field="requirements" placeholder="Síntesis general del perfil del postulante"><%= f.requirements || '' %></textarea></div>
             <div><label>Conocimientos técnicos y experiencia (síntesis)</label><textarea data-field="technical" placeholder="Tareas desempeñadas, herramientas y fuentes"><%= f.technical || '' %></textarea></div>
             <div>
               <label>Resultado Fit Cultural</label>
               <div class="irow">
                 <select data-field="fitResult">
                   <option value="">Pendiente</option>
-                  <% ['Alto ajuste','Ajuste medio-alto','Ajuste medio','Ajuste medio-bajo','Bajo ajuste','Favorable','Favorable con observaciones','No favorable','A validar'].forEach(function(fit) { %>
+                  <% ['ALTO','MEDIO','BAJO','Alto ajuste','Ajuste medio-alto','Ajuste medio','Bajo ajuste'].forEach(function(fit) { %>
                     <option <%= (f.fitResult || candidate.cultural_fit) === fit ? 'selected' : '' %>><%= fit %></option>
                   <% }) %>
                 </select>
@@ -209,14 +286,11 @@
             <div>
               <label>Resultado Prueba técnica</label>
               <div class="irow">
-                <input data-field="testResult" type="number" min="0" max="100" step="0.01" value="<%= f.testResult || candidate.technical_test || '' %>" placeholder="Valor (0-100)">
-                <label class="icheckline"><input type="checkbox" data-field="testNA" style="width:16px" <%= String(f.testNA) === 'true' ? 'checked' : '' %>>N/A</label>
+                <input data-field="testResult" type="number" min="0" max="100" step="1" value="<%= String(f.testResult || candidate.technical_test || '').replace('%','') %>" placeholder="1-100 %">
+                <label class="icheckline"><input type="checkbox" data-field="testNA" style="width:16px" <%= (String(f.testNA) === 'true' || candidate.technical_test === 'N/A') ? 'checked' : '' %>>N/A</label>
               </div>
             </div>
-            <div class="ifull">
-              <label>Resultados obtenidos / valor agregado demostrado</label>
-              <textarea data-field="results" placeholder="Situación, acción propia, resultado, indicador y fuente"><%= f.results || '' %></textarea>
-            </div>
+            <!-- 21: "Resultados obtenidos / Valor agregado demostrado" ELIMINADO según especificación -->
             <div class="ifull">
               <label>Aclaraciones</label>
               <textarea data-field="clarifications" placeholder="Aclaraciones o notas adicionales sobre el candidato o la entrevista"><%= f.clarifications || '' %></textarea>
@@ -224,9 +298,10 @@
           </div>
         </section>
 
+        <!-- 22: Competencias Modelo de Talento GSB 2026 (en el informe final solo se muestran las completadas/evaluadas) -->
         <section class="interview-panel">
-          <h2>03 · Entrevista por competencias</h2>
-          <div class="iwarn">Elegí una pregunta sugerida de cada competencia (Media, Alta o Compleja) y anotá la respuesta según Situación → Acción → Resultado.</div>
+          <h2>03 · Entrevista por competencias · Modelo de Talento GSB 2026</h2>
+          <div class="iwarn">Elegí una pregunta sugerida (Media, Alta o Compleja) y registrá la evidencia según Situación → Acción → Resultado. En el informe final solo se mostrarán las competencias efectivamente evaluadas (sin campos vacíos).</div>
           <div id="i-competencies" style="margin-top:10px"></div>
         </section>
 
@@ -257,7 +332,7 @@
         <div class="interview-sticky-bar">
           <span id="save-status-bottom" class="tiny" style="font-size:12px;font-weight:700;color:#16a34a">✓ Guardado automático activo</span>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <button class="btn btn--ghost btn--sm" type="button" id="btn-view-pdf">Ver PDF actualizado</button>
+            <button class="btn btn--ghost btn--sm" type="button" id="btn-view-pdf">Ver PDF completo</button>
             <button class="btn btn--soft btn--sm" type="button" id="btn-save-report-bottom">Guardar cambios</button>
             <button class="btn btn--primary btn--sm" type="button" id="btn-save-and-back" style="background:#0f172a;color:#fff;font-weight:700">Guardar y finalizar</button>
           </div>
@@ -268,7 +343,7 @@
       <aside class="interview-preview preview-sticky">
         <div class="interview-panel">
           <h2>Informe ejecutivo · vista A4</h2>
-          <p class="inote" style="margin-bottom:8px">Se actualiza mientras editás. Al guardar, este informe se adjunta automáticamente al PDF final.</p>
+          <p class="inote" style="margin-bottom:8px">Muestra únicamente las competencias evaluadas, sin campos vacíos.</p>
           <div id="i-report" class="ireport"></div>
         </div>
       </aside>
@@ -279,6 +354,9 @@
 <script nonce="<%= cspNonce %>">
 const CANDIDATE_ID = <%= candidate.id %>;
 let INITIAL_DATA = <%- JSON.stringify(interviewData || {}).replace(/</g, '\\u003c') %>;
+const NOMINA = <%- JSON.stringify(nomina || {}).replace(/</g, '\\u003c') %>;
+const CAREERS_CATALOG = <%- JSON.stringify(careersCatalog || { groups: [], flat: [] }).replace(/</g, '\\u003c') %>;
+
 const CANDIDATE_DEFAULTS = <%- JSON.stringify({
   name: candidate.full_name || '',
   company: 'Grúas San Blas',
@@ -287,13 +365,17 @@ const CANDIDATE_DEFAULTS = <%- JSON.stringify({
   function: candidate.job_function || candidate.position || '',
   sector: candidate.sector || '',
   area: candidate.area || 'Marketing',
+  career: candidate.academic_degree || '',
+  age: candidate.age || '',
+  salary: candidate.net_salary || candidate.salary || '',
+  fitResult: candidate.cultural_fit || '',
+  testResult: candidate.technical_test && candidate.technical_test !== 'N/A' ? String(candidate.technical_test).replace('%', '') : '',
+  testNA: candidate.technical_test === 'N/A' ? 'true' : 'false',
   decision: ''
 }).replace(/</g, '\\u003c') %>;
 
 const AREAS={'Ventas / ATC / Rental / MaquinAr':['E2','E1'],'Oficina Técnica':['E4','E5'],'Depósito y Logística':['E3','E5'],'Administración':['E3','E5'],'Sistemas':['E5','E4'],'Recursos Humanos':['E1','E3'],'Marketing':['E1','E5'],'Servicios Generales':['E3','E4'],'Dirección':['E2','E4'],'Capacitación':['E1','E3']};
 const NOMINA_BRANCHES=['AÑELO','BUENOS AIRES','CASA CENTRAL','CENTENARIO','CHACO','CHACO - RESISTENCIA','COMODORO RIVADAVIA','CÓRDOBA','ENTRE RÍOS','JUJUY','MAQUINAR','MENDOZA','MIELES','MISIONES','LA PLATA','ROSARIO','SAN JUAN'];
-const NOMINA_FUNCTIONS=['ADMINISTRADOR','ADMINISTRATIVO','ANALISTA','ASESOR','ASISTENTE','AUDITOR','AUXILIAR','CADETE','CAPACITADOR','CHOFER','COLIDER','COORDINADOR','DESARROLLADOR','DIBUJANTE TÉCNICO','DIRECTOR','DISEÑADOR','EDITOR','ELECTRICISTA','ESPECIALISTA','GERENTE','HERRERO','INGENIERO DE SERVICIO','LÍDER DE EQUIPO','OPERARIO','PINTOR','PROGRAMADOR','RESPONSABLE','TORNERO','TÉCNICO'];
-const NOMINA_SECTORS=['ADMINISTRACIÓN','CAPACITACIÓN','COMERCIAL','COMPRAS','CONTROL DE CALIDAD','COORDINACIÓN','DEPÓSITO','DIRECCIÓN','LOGÍSTICA','MANTENIMIENTO','MARKETING','MARKETPLACE','OFICINA TÉCNICA','OPERACIONES','PRODUCCIÓN','RECURSOS HUMANOS','SISTEMAS','TÉCNICO'];
 
 const COMP={
 C1:{name:'Orientación al Cliente — Todos somos ATC',questions:['Contame una situación reciente en la que un cliente tuvo un problema que involucraba a otra área. ¿Qué hiciste personalmente para resolverlo y cómo verificaste el cierre?','Describí un reclamo crítico que escaló o amenazó una relación comercial. ¿Qué alternativas ofreciste, cómo coordinaste con otros y qué resultado obtuvo el cliente?','Relatá un patrón de reclamos que detectaste antes de que se agravara. ¿Qué cambio de proceso impulsaste, quiénes lo adoptaron y qué indicadores probaron que mejoró el servicio?']},
@@ -304,23 +386,29 @@ C5:{name:'Criterio Profesional',questions:['Contame una decisión que tomaste co
 E1:{name:'Comunicación e Influencia',questions:['Contame una ocasión en que debiste explicar una propuesta compleja a alguien con otro nivel técnico. ¿Cómo adaptaste el mensaje y comprobaste que fue comprendido?','Relatá una conversación difícil en la que lograste cambiar una postura inicial de un cliente o colega. ¿Qué escuchaste, qué argumentos utilizaste y qué acción consiguió?','Describí un desacuerdo entre áreas con intereses opuestos que ayudaste a resolver sin autoridad formal. ¿Cómo construiste consenso y qué cambio concreto se implementó?']},
 E2:{name:'Negociación',questions:['Contame una negociación reciente con objeciones de precio o condiciones. ¿Qué preparaste, qué límites definiste y cuál fue el cierre?','Describí una operación donde tuviste que elegir entre cerrar rápido y proteger el margen o la relación. ¿Qué decidiste y con qué resultado?','Relatá una negociación de alto impacto que parecía perdida. ¿Qué alternativas creaste, cómo defendiste condiciones económicas y qué beneficio verificable obtuvo la organización?']},
 E3:{name:'Planificación y Organización',questions:['Describí una semana de alta demanda con prioridades en conflicto. ¿Cómo definiste qué hacer primero y cómo evitaste incumplimientos?','Contame un proyecto cuya fecha de entrega estaba en riesgo. ¿Cómo anticipaste el desvío, replanificaste recursos y comunicaste compromisos?','Relatá una coordinación compleja entre áreas con recursos escasos. ¿Qué sistema de seguimiento diseñaste, qué cuellos de botella evitaste y qué indicadores mejoraron?']},
-E4:{name:'Resolución y Pensamiento Lateral',questions:['Contame un problema recurrente que no se resolvía con el procedimiento habitual. ¿Cómo identificaste la causa y qué alternativa propusiste?','Recordá una situación en que rechazaron tu primera solución. ¿Qué nuevas vías investigaste y cómo comprobaste cuál funcionaba?','Describí un problema de múltiples causas para el que diseñaste una solución no evidente. ¿Cómo validaste la causa raíz, qué decisiones se tomaron y cuál fue el impacto posterior?']},
+E4:{name:'Resolución y Pensamiento Lateral',questions:['Contame un problema recurrente que no se resolvía con el procedimiento habitual. ¿Cómo identificaste la causa y qué alternativa propusiste?','Recordá una situación en que rechazaron tu primera solución. ¿Qué nuevas vías investigaste y cómo comprobaste cuál funcionaba?','Describí un problema de múltiples causas para el que diseñaste una solución no evidente. ¿Cómo validaste la causa raíz, qué decisiones se tomaron y qué impacto posterior tuvo?']},
 E5:{name:'Eficiencia Tecnológica',questions:['Contame una herramienta digital nueva que incorporaste por tu cuenta para resolver un problema laboral. ¿Qué tarea cambió y cómo verificaste el resultado?','Describí una automatización o uso de IA que implementaste personalmente. ¿Qué hacía antes el equipo, cuánto mejoró y cómo controlaste errores?','Relatá una transformación digital que impulsaste con usuarios resistentes y datos imperfectos. ¿Cómo aseguraste adopción, trazabilidad y calidad, y qué ahorro o mejora medible quedó funcionando?']},
 L1:{name:'Gestión y Desarrollo de Personas',questions:['Contame una situación en que detectaste una brecha de desempeño en alguien de tu equipo. ¿Qué feedback diste y qué seguimiento hiciste?','Describí cómo acompañaste a un colaborador para que ganara autonomía. ¿Qué objetivos, hitos y evidencias utilizaste para evaluar progreso?','Relatá un cambio de desempeño del equipo que hayas liderado, con personas de perfiles distintos o resistencia. ¿Cómo desarrollaste talento, resolviste conflictos y qué resultados sostenibles quedaron?']},
 L2:{name:'Toma de Decisiones Basada en Datos',questions:['Contame una decisión reciente que fundamentaste con indicadores. ¿Qué datos consultaste y qué cambió después?','Recordá un momento en que los datos contradijeron tu intuición. ¿Cómo revisaste la decisión y qué efecto tuvo sobre los resultados?','Describí un tablero o sistema de indicadores que creaste o rediseñaste para anticipar desvíos. ¿Cómo mejoraste la calidad de los datos, qué decisiones habilitó y qué impacto verificaste?']},
 L3:{name:'Gestión del Cambio y Pensamiento Estratégico',questions:['Relatá una mejora de proceso que necesitó cambiar hábitos de tu equipo. ¿Cómo explicaste el propósito y lograste que se adoptara?','Contame una transformación en la que hubo resistencia de otras áreas. ¿Qué estrategia ejecutaste, cómo mediste la adopción y qué aprendiste?','Describí un cambio estratégico que anticipaste antes de que fuera urgente. ¿Cómo construiste el caso económico, movilizaste a los responsables y verificaste resultados sostenibles?']}
 };
 
-// Normalizar datos iniciales provistos por el servidor
-const initialFields = Object.assign({}, CANDIDATE_DEFAULTS, INITIAL_DATA.fields || INITIAL_DATA || {});
-
-// Normalizar área sin distinguir mayúsculas/minúsculas para que coincida siempre con las claves de AREAS
-const matchedAreaKey = Object.keys(AREAS).find(k => k.toLowerCase() === String(initialFields.area || '').trim().toLowerCase());
-if (matchedAreaKey) {
-  initialFields.area = matchedAreaKey;
-} else if (!AREAS[initialFields.area]) {
-  initialFields.area = 'Marketing';
+// Carga única: si el informe tenía "Otra / Especificar" pero la carátula ya tiene función real, usar la de la carátula
+const savedFields = Object.assign({}, INITIAL_DATA.fields || INITIAL_DATA || {});
+if ((!savedFields.function || savedFields.function === 'Otra / Especificar') && CANDIDATE_DEFAULTS.function && CANDIDATE_DEFAULTS.function !== 'A definir') {
+  savedFields.function = CANDIDATE_DEFAULTS.function;
 }
+if (/^pasant[ií]a$|^pasante$/i.test(savedFields.source || '')) {
+  savedFields.source = 'Institutos Educativos';
+}
+if (!savedFields.career && (savedFields.educationDetail || CANDIDATE_DEFAULTS.career)) {
+  savedFields.career = savedFields.educationDetail || CANDIDATE_DEFAULTS.career;
+}
+
+const initialFields = Object.assign({}, CANDIDATE_DEFAULTS, savedFields);
+const matchedAreaKey = Object.keys(AREAS).find(k => k.toLowerCase() === String(initialFields.area || '').trim().toLowerCase());
+if (matchedAreaKey) initialFields.area = matchedAreaKey;
+else if (!AREAS[initialFields.area]) initialFields.area = 'Marketing';
 
 let S = {
   fields: initialFields,
@@ -329,8 +417,7 @@ let S = {
   updated_at: INITIAL_DATA.updated_at || null
 };
 
-// Restaurar borrador de localStorage SOLO si es más reciente que lo guardado en el servidor
-// y sin pisar nunca una competencia cargada en el servidor con una vacía local.
+// Restaurar borrador local solo si es más nuevo que el servidor y sin pisar competencias
 try {
   const localSaved = localStorage.getItem('gsb_interview_' + CANDIDATE_ID);
   if (localSaved) {
@@ -340,7 +427,7 @@ try {
     if (parsed && (!serverTs || localTs > serverTs)) {
       if (parsed.fields) {
         Object.entries(parsed.fields).forEach(([fk, fv]) => {
-          if (fv !== undefined && fv !== null && fv !== '') S.fields[fk] = fv;
+          if (fv !== undefined && fv !== null && fv !== '' && fv !== 'Otra / Especificar') S.fields[fk] = fv;
         });
       }
       if (parsed.comps && typeof parsed.comps === 'object') {
@@ -382,13 +469,47 @@ function setStatusHtml(html) {
   if (botEl) botEl.innerHTML = html;
 }
 
-// Lee directamente del DOM todos los campos y competencias visibles antes de cada guardado
+function syncCareerValue() {
+  const searchIn = document.getElementById('i-career-search');
+  const customIn = document.getElementById('i-career-custom');
+  const hiddenIn = document.getElementById('i-career-hidden');
+  if (!searchIn || !hiddenIn) return;
+  const v = searchIn.value.trim();
+  if (/^otro/i.test(v)) {
+    if (customIn) customIn.style.display = '';
+    hiddenIn.value = (customIn?.value || '').trim();
+  } else {
+    if (customIn) customIn.style.display = 'none';
+    hiddenIn.value = v;
+  }
+  S.fields.career = hiddenIn.value;
+  S.fields.educationDetail = hiddenIn.value;
+}
+
+function syncChildrenFields() {
+  const sel = document.getElementById('i-children-has');
+  const wrap = document.getElementById('children-detail-wrap');
+  const det = document.getElementById('i-children-detail');
+  if (!sel) return;
+  const isSi = sel.value === 'SI';
+  if (wrap) wrap.style.display = isSi ? '' : 'none';
+  S.fields.childrenHas = sel.value;
+  S.fields.childrenDetail = isSi ? (det?.value || '') : '';
+  S.fields.children = isSi ? (det?.value ? `SI (${det.value})` : 'SI') : (sel.value === 'NO' ? 'NO' : '');
+}
+
 function collectStateFromDom() {
+  syncCareerValue();
+  syncChildrenFields();
+  // Eliminar siempre el campo obsoleto results (Observación 21 / E.6)
+  delete S.fields.results;
+
   document.querySelectorAll('[data-field]').forEach(el => {
     const k = el.dataset.field;
     if (!k) return;
     S.fields[k] = el.type === 'checkbox' ? String(el.checked) : el.value;
   });
+  syncChildrenFields();
   const leaderEl = document.getElementById('i-leader');
   if (leaderEl) S.leader = Boolean(leaderEl.checked);
   document.querySelectorAll('textarea[data-comp]').forEach(ta => {
@@ -404,7 +525,11 @@ function collectStateFromDom() {
 function fillSelect(id, options, current) {
   const el = document.getElementById(id);
   if (!el) return;
-  el.innerHTML = '<option value="">Seleccionar</option>' + options.map(x => `<option value="${esc(x)}" ${x.toLowerCase() === (current||'').toLowerCase() ? 'selected' : ''}>${esc(x)}</option>`).join('') + '<option value="Otra / Especificar">Otra / Especificar</option>';
+  const cur = String(current || '').trim();
+  const hasCur = cur && options.some(x => x.toLowerCase() === cur.toLowerCase());
+  el.innerHTML = '<option value="">Seleccionar</option>'
+    + (cur && !hasCur ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : '')
+    + options.map(x => `<option value="${esc(x)}" ${x.toLowerCase() === cur.toLowerCase() ? 'selected' : ''}>${esc(x)}</option>`).join('');
 }
 
 let autoSaveTimer = null;
@@ -421,17 +546,70 @@ function triggerAutoSave() {
   } catch (e) {}
 
   setStatusHtml('<span style="color:#d97706">⏳ Guardando cambios...</span>');
-
   clearTimeout(autoSaveTimer);
-  autoSaveTimer = setTimeout(() => {
-    saveInterviewReport(true);
-  }, 500);
+  autoSaveTimer = setTimeout(() => saveInterviewReport(true), 500);
+}
+
+function setupSearchableCombos() {
+  document.querySelectorAll('[data-combo]').forEach(wrap => {
+    const type = wrap.dataset.combo;
+    const input = wrap.querySelector('input');
+    const list = wrap.querySelector('.gsb-combo__list');
+    if (!input || !list) return;
+
+    function render(qRaw) {
+      const q = String(qRaw || '').trim().toLowerCase();
+      if (type === 'careers') {
+        let html = '';
+        (CAREERS_CATALOG.groups || []).forEach(g => {
+          const matches = (g.items || []).filter(it => !q || it.toLowerCase().includes(q));
+          if (matches.length) {
+            html += `<div class="gsb-combo__group">${esc(g.group)}</div>`;
+            html += matches.map(it => `<button type="button" class="gsb-combo__item" data-val="${esc(it)}">${esc(it)}</button>`).join('');
+          }
+        });
+        html += `<div class="gsb-combo__group">Ingreso manual</div>`;
+        html += `<button type="button" class="gsb-combo__item" data-val="OTRO: ingreso manual"><b>OTRO:</b> escribir carrera manualmente…</button>`;
+        list.innerHTML = html;
+        list.hidden = false;
+        return;
+      }
+
+      const arr = type === 'functions' ? (NOMINA.functions || []) : (NOMINA.sectors || []);
+      const filtered = arr.filter(x => !q || x.toLowerCase().includes(q));
+      if (!filtered.length) { list.hidden = true; return; }
+      list.innerHTML = filtered.slice(0, 50).map(x => `<button type="button" class="gsb-combo__item" data-val="${esc(x)}">${esc(x)}</button>`).join('');
+      list.hidden = false;
+    }
+
+    input.addEventListener('focus', () => render(''));
+    input.addEventListener('input', () => {
+      render(input.value);
+      if (type === 'careers') syncCareerValue();
+      triggerAutoSave();
+      renderReport();
+    });
+    list.addEventListener('mousedown', e => {
+      const btn = e.target.closest('.gsb-combo__item');
+      if (!btn) return;
+      e.preventDefault();
+      input.value = btn.dataset.val;
+      list.hidden = true;
+      if (type === 'careers') {
+        syncCareerValue();
+        if (/^otro/i.test(btn.dataset.val)) document.getElementById('i-career-custom')?.focus();
+      } else if (input.dataset.field) {
+        S.fields[input.dataset.field] = input.value;
+      }
+      triggerAutoSave();
+      renderReport();
+    });
+    input.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 160));
+  });
 }
 
 function initInterview() {
   fillSelect('i-branch', NOMINA_BRANCHES, val('branch'));
-  fillSelect('i-function', NOMINA_FUNCTIONS, val('function'));
-  fillSelect('i-sector', NOMINA_SECTORS, val('sector'));
 
   const a = document.getElementById('i-area');
   if (a) {
@@ -442,12 +620,13 @@ function initInterview() {
     const k = el.dataset.field;
     if (el.type === 'checkbox') {
       el.checked = String(val(k)) === 'true';
-    } else if (val(k) !== undefined && val(k) !== '') {
+    } else if (val(k) !== undefined && val(k) !== '' && el.id !== 'i-career-hidden') {
       el.value = val(k);
     }
 
     const update = () => {
       S.fields[k] = el.type === 'checkbox' ? String(el.checked) : el.value;
+      if (k === 'childrenHas' || k === 'childrenDetail') syncChildrenFields();
       triggerAutoSave();
       if (k === 'area') drawCompetencies();
       else renderReport();
@@ -455,6 +634,73 @@ function initInterview() {
     el.addEventListener('input', update);
     el.addEventListener('change', update);
   });
+
+  // Calendario interactivo al hacer clic en Fecha de entrevista (Observación 18)
+  const dateEl = document.getElementById('i-date');
+  dateEl?.addEventListener('click', () => {
+    if (typeof dateEl.showPicker === 'function') {
+      try { dateEl.showPicker(); } catch {}
+    }
+  });
+
+  document.getElementById('i-career-custom')?.addEventListener('input', () => {
+    syncCareerValue();
+    triggerAutoSave();
+    renderReport();
+  });
+
+  // 15: Subir y extraer CV (PDF o Word .docx) desde el Informe de Entrevista
+  document.getElementById('btn-upload-extract-cv')?.addEventListener('click', async () => {
+    const fileIn = document.getElementById('ir-cv-file');
+    const file = fileIn?.files?.[0];
+    if (!file) { alert('Seleccioná un archivo PDF o Word (.docx) primero.'); return; }
+    const btn = document.getElementById('btn-upload-extract-cv');
+    btn.disabled = true;
+    btn.textContent = 'Leyendo CV...';
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const fd = new FormData();
+    fd.append('_csrf', csrf);
+    fd.append('cv', file);
+    try {
+      const res = await fetch(`/admin/candidatos/${CANDIDATE_ID}/cv-extract`, {
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...(csrf ? { 'x-csrf-token': csrf } : {}) },
+        body: fd
+      });
+      const outJson = await res.json();
+      if (!res.ok || !outJson.ok) throw new Error(outJson.error || 'No se pudo procesar el CV');
+      const nameSpan = document.getElementById('cv-current-name');
+      if (nameSpan) nameSpan.textContent = outJson.originalName || file.name;
+      if (outJson.extractedSummary) {
+        const box = document.getElementById('cv-extracted-box');
+        const tx = document.getElementById('cv-extracted-text');
+        if (box) box.style.display = '';
+        if (tx) tx.textContent = outJson.extractedSummary;
+      }
+      // Completar suavemente solo campos vacíos para no pisar carga manual
+      if (outJson.fields) {
+        const map = { age: 'age', branch: 'branch', function: 'function', sector: 'sector' };
+        Object.entries(map).forEach(([srcK, dstK]) => {
+          if (!val(dstK) && outJson.fields[srcK] && outJson.fields[srcK] !== 'A definir') {
+            S.fields[dstK] = outJson.fields[srcK];
+            const el = document.querySelector(`[data-field="${dstK}"]`);
+            if (el) el.value = outJson.fields[srcK];
+          }
+        });
+        triggerAutoSave();
+        renderReport();
+      }
+      setStatusHtml('<span style="color:#16a34a">✓ CV adjuntado y leído correctamente</span>');
+    } catch (err) {
+      alert(err.message || 'Error al leer el CV');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Subir y leer CV';
+    }
+  });
+
+  setupSearchableCombos();
+  syncChildrenFields();
 
   const leaderEl = document.getElementById('i-leader');
   if (leaderEl) {
@@ -509,7 +755,14 @@ function initInterview() {
     window.open(`/admin/candidatos/${CANDIDATE_ID}/pdf?t=${Date.now()}`, '_blank', 'noopener');
   });
 
-  // Asegurar que si hace clic en Volver o en el menú con cambios pendientes, se guarde antes de salir
+  document.getElementById('btn-download-ireport')?.addEventListener('click', async e => {
+    if (!isDirty && !activeSavePromise) return;
+    e.preventDefault();
+    clearTimeout(autoSaveTimer);
+    await saveInterviewReport(false);
+    window.open(`/admin/candidatos/${CANDIDATE_ID}/informe-entrevista.pdf?t=${Date.now()}`, '_blank', 'noopener');
+  });
+
   document.querySelectorAll('a[href]').forEach(link => {
     if (link.target === '_blank') return;
     link.addEventListener('click', async e => {
@@ -522,7 +775,6 @@ function initInterview() {
     });
   });
 
-  // Respaldo adicional con sendBeacon si cierra la pestaña de golpe
   window.addEventListener('pagehide', () => {
     if (!isDirty) return;
     try {
@@ -538,7 +790,6 @@ function initInterview() {
 }
 
 function drawCompetencies() {
-  // Antes de redibujar, preservar cualquier texto actual del DOM
   document.querySelectorAll('textarea[data-comp]').forEach(ta => {
     if (ta.dataset.comp) data(ta.dataset.comp).answer = ta.value;
   });
@@ -591,20 +842,21 @@ function putComp(k, p, v) {
 
 function summarizeComps() {
   const keys = allKeys();
+  // Observación 22 / E.5: solo competencias efectivamente completadas y evaluadas (sin mostrar campos vacíos)
   const done = keys.filter(k => data(k).answer.trim() || data(k).grade !== 'PV');
   return { keys, done };
 }
 
 function renderReport() {
-  const { keys, done } = summarizeComps();
-  const rows = keys.map(k => {
+  const { done } = summarizeComps();
+  const rows = done.map(k => {
     const d = data(k), msg = d.answer.trim(), g = d.grade || 'PV';
-    const textPreview = msg ? msg.slice(0, 140) + (msg.length > 140 ? '…' : '') : (g !== 'PV' ? 'Evaluada en entrevista' : 'Sin evidencia registrada');
-    return `<tr><td style="width:34%"><b>${k}</b> ${esc(COMP[k] ? COMP[k].name : '')}</td><td style="width:8%"><b>${esc(g)}</b></td><td style="width:58%">${esc(textPreview)}</td></tr>`;
+    return `<tr><td style="width:36%"><b>${k}</b> · ${esc(COMP[k] ? COMP[k].name : '')}</td><td style="width:10%"><b>${esc(g)}</b></td><td style="width:54%">${esc(msg || 'Competencia evaluada')}</td></tr>`;
   }).join('');
 
   const summary = val('conclusion') || 'Evaluación en curso.';
-  const testVal = k => val(k + 'NA') === 'true' ? 'N/A' : (val(k + 'Result') ? esc(val(k + 'Result')) + (k === 'test' ? '/100' : '') : 'Pendiente');
+  const testVal = k => String(val(k + 'NA')) === 'true' ? 'N/A' : (val(k + 'Result') ? esc(val(k + 'Result')) + (k === 'test' && !String(val('testResult')).includes('%') ? '%' : '') : 'Pendiente');
+  const careerStr = [val('career'), val('education')].filter(Boolean).join(' · ') || '—';
 
   const rep = document.getElementById('i-report');
   if (!rep) return;
@@ -629,18 +881,18 @@ function renderReport() {
       <div>
         <p><b>Entrevistador/es:</b> ${out('interviewer')}</p>
         <p><b>Reclutamiento:</b> ${out('source')}</p>
-        <p><b>Educación:</b> ${out('education')} ${out('educationDetail', '')}</p>
+        <p><b>Formación:</b> ${esc(careerStr)}</p>
         <p><b>Transporte / traslado:</b> ${out('transport')} · ${out('commute')}</p>
         <p><b>Pretensión / disponibilidad:</b> ${out('salary')} · ${out('availability')}</p>
       </div>
     </div>
-    <h2>Requisitos, antecedentes y resultados</h2>
-    <p><b>Excluyentes:</b> ${out('requirements')} <b>· Experiencia/técnica:</b> ${out('technical')}</p>
-    <p><b>Resultados / aporte:</b> ${out('results')}</p>
+    <h2>Perfil general y ajuste técnico</h2>
+    <p><b>Perfil general:</b> ${out('requirements')}</p>
+    <p><b>Experiencia / técnica:</b> ${out('technical')}</p>
     <p><b>Fit Cultural:</b> ${testVal('fit')} <b>· Prueba técnica:</b> ${testVal('test')}</p>
-    <p><b>Aclaraciones:</b> ${out('clarifications')}</p>
-    <h2>Competencias GSB · ${done.length}/${keys.length} evaluadas</h2>
-    <table><tr><th>Competencia</th><th>Grado</th><th>Respuesta y comportamiento</th></tr>${rows}</table>
+    ${val('clarifications') ? `<p><b>Aclaraciones:</b> ${out('clarifications')}</p>` : ''}
+    <h2>Competencias evaluadas (${done.length})</h2>
+    ${done.length ? `<table><tr><th>Competencia</th><th>Grado</th><th>Respuesta y comportamiento</th></tr>${rows}</table>` : `<p class="muted">Completá al menos una competencia para incluirla en el informe.</p>`}
     <div class="two">
       <div>
         <h2>Fortalezas y oportunidades</h2>
@@ -655,22 +907,21 @@ function renderReport() {
     </div>
     <h2>Resultado del análisis</h2>
     <div class="summary"><b>${out('decision', 'Pendiente de definir')}</b> · ${esc(summary)}</div>
-    <div class="footer">Grados: A Influencia · B Autónomo · C Mejora · D Insuficiente · PV Sin evidencia suficiente. Informe oficial Selección &amp; Desarrollo GSB.</div>
+    <div class="footer">Grados: A Influencia · B Autónomo · C Mejora · D Insuficiente · PV Sin evidencia suficiente. Modelo de Talento GSB 2026.</div>
   `;
 }
 
 function reportText() {
-  const { keys } = summarizeComps();
+  const { done } = summarizeComps();
   return `Informe de Entrevista - Modelo de Talento GSB
 Candidato: ${val('name')} | Empresa: ${val('company')} | Función: ${val('function')} | Sector: ${val('sector')} | Sucursal: ${val('branch')}
 Fecha: ${val('date')} ${val('time')} | Entrevistador: ${val('interviewer')} | Fuente: ${val('source')}
-EDUCACIÓN: ${val('education')} ${val('educationDetail')} | TRANSPORTE: ${val('transport')} | TRASLADO: ${val('commute')}
-EXCLUYENTES: ${val('requirements')}
-TÉCNICA: ${val('technical')} | FIT: ${val('fitNA')==='true'?'N/A':val('fitResult')} | PRUEBA: ${val('testNA')==='true'?'N/A':val('testResult')}
-RESULTADOS: ${val('results')}
+FORMACIÓN: ${val('career')} (${val('education')}) | TRANSPORTE: ${val('transport')} | TRASLADO: ${val('commute')}
+PERFIL GENERAL: ${val('requirements')}
+TÉCNICA: ${val('technical')} | FIT: ${String(val('fitNA'))==='true'?'N/A':val('fitResult')} | PRUEBA: ${String(val('testNA'))==='true'?'N/A':val('testResult')}
 ACLARACIONES: ${val('clarifications')}
-COMPETENCIAS:
-${keys.map(k => `${k} ${COMP[k] ? COMP[k].name : ''} [${data(k).grade}]: ${data(k).answer}`).join('\n')}
+COMPETENCIAS EVALUADAS:
+${done.map(k => `${k} · ${COMP[k] ? COMP[k].name : ''} [${data(k).grade}]: ${data(k).answer}`).join('\n')}
 FORTALEZAS: ${val('strengths')}
 OPORTUNIDADES: ${val('risks')}
 DIGITAL/IA: ${val('digital')}

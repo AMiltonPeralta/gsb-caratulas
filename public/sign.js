@@ -25,6 +25,79 @@
   tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab, true)));
   if (window.location.hash === '#caratula') activate('caratula');
 
+  /* Devolver con observaciones (E.13) */
+  const observeModal = document.getElementById('observe-modal');
+  const openObserve = document.getElementById('open-observe');
+  if (observeModal && openObserve) {
+    const observeReason = document.getElementById('observe-reason');
+    const observeError = document.getElementById('observe-error');
+    const confirmObserve = document.getElementById('confirm-observe');
+    const observeFormView = document.getElementById('observe-form-view');
+    const observeSuccess = document.getElementById('observe-success');
+    let observing = false;
+
+    const showObserveError = (message) => {
+      if (!observeError) return;
+      observeError.textContent = message || '';
+      observeError.classList.toggle('is-visible', Boolean(message));
+    };
+
+    const openObserveModal = () => {
+      observeModal.hidden = false;
+      observeModal.classList.add('is-open');
+      document.body.style.overflow = 'hidden';
+      showObserveError('');
+      requestAnimationFrame(() => observeReason?.focus({ preventScroll: true }));
+    };
+
+    const closeObserveModal = () => {
+      if (observing) return;
+      observeModal.classList.remove('is-open');
+      observeModal.hidden = true;
+      document.body.style.overflow = '';
+      openObserve.focus({ preventScroll: true });
+    };
+
+    openObserve.addEventListener('click', openObserveModal);
+    observeModal.querySelectorAll('[data-close-observe]').forEach((el) => el.addEventListener('click', closeObserveModal));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !observeModal.hidden) closeObserveModal();
+    });
+    observeReason?.addEventListener('input', () => showObserveError(''));
+
+    confirmObserve?.addEventListener('click', async () => {
+      if (observing) return;
+      const observation = (observeReason?.value || '').trim();
+      if (observation.length < 5) {
+        showObserveError('Escribí la observación o corrección solicitada (al menos 5 caracteres).');
+        observeReason?.focus();
+        return;
+      }
+      observing = true;
+      const original = confirmObserve.textContent;
+      confirmObserve.disabled = true;
+      confirmObserve.textContent = 'Enviando…';
+      try {
+        const res = await fetch(cfg.observeEndpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ observation }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'No se pudieron enviar las observaciones.');
+        if (observeFormView) observeFormView.hidden = true;
+        if (observeSuccess) observeSuccess.hidden = false;
+        observeModal.querySelector('.modal__sheet')?.scrollTo({ top: 0, behavior: 'smooth' });
+        setTimeout(() => window.location.reload(), 2200);
+      } catch (err) {
+        showObserveError(err.message || 'No se pudieron enviar las observaciones. Probá de nuevo.');
+        confirmObserve.disabled = false;
+        confirmObserve.textContent = original;
+        observing = false;
+      }
+    });
+  }
+
   /* Rechazo del candidato (sólo Directorio) */
   const rejectModal = document.getElementById('reject-modal');
   const openReject = document.getElementById('open-reject');

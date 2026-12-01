@@ -15,6 +15,19 @@
   <% if (ok === 'sin-foto') { %><div class="flash" style="margin-top:18px">No hay foto cargada.</div><% } %>
   <% if (ok === 'foto-invalida') { %><div class="flash flash--warn" style="margin-top:18px">La foto tiene que ser JPG o PNG de hasta 5 MB.</div><% } %>
 
+  <% if (typeof openObservations !== 'undefined' && openObservations.length > 0) { %>
+    <div class="flash flash--warn" style="margin-top:18px;border-left:4px solid #c8102e">
+      <div>
+        <strong>⚠️ Carátula devuelta con observaciones para revisión:</strong>
+        <% openObservations.forEach(function(obs) { %>
+          <div style="margin-top:6px;font-size:13px">
+            <b><%= obs.author_name %><%= obs.author_role ? ` (${obs.author_role})` : '' %>:</b> "<%= obs.observation %>"
+          </div>
+        <% }) %>
+      </div>
+    </div>
+  <% } %>
+
   <header class="cand-head">
     <% if (candidate.photo_path || candidate.photo_data) { %>
       <img class="thumb cand-head__avatar cand-head__photo" src="/admin/candidatos/<%= candidate.id %>/foto" alt="Foto de <%= candidate.full_name %>" style="object-fit:cover">
@@ -23,32 +36,20 @@
     <% } %>
     <div>
       <h1>Carátula de Ingreso GSB</h1>
-      <p class="cand-head__meta">Completá los datos que faltan del CV. La carátula se guarda automáticamente en tiempo real.</p>
+      <p class="cand-head__meta">Carga única sincronizada con el Informe de Entrevista. Guardado automático en tiempo real.</p>
     </div>
     <div class="cand-head__actions">
       <span id="cover-save-status" style="font-size:12px;font-weight:700;color:#16a34a;margin-right:8px;display:inline-flex;align-items:center;gap:4px">✓ Guardado automático activo</span>
+      <a class="btn btn--ghost btn--sm" href="/admin/parametros" title="Configurar nómina, tipo de cambio USD y catálogos">Parámetros</a>
       <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>">Volver al expediente</a>
       <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>/pdf" target="_blank" rel="noopener">Ver PDF</a>
     </div>
   </header>
 
-  <div id="local-draft-banner" class="flash flash--info" style="display:none; margin-top:18px; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-    <div>
-      <strong>💾 Borrador detectado en este navegador:</strong>
-      <span id="local-draft-info">Tenés campos guardados previamente en esta computadora.</span>
-    </div>
-    <div style="display:flex; gap:8px;">
-      <button type="button" class="btn btn--sm" id="restore-local-draft-btn">Aplicar borrador guardado</button>
-      <button type="button" class="btn btn--ghost btn--sm" id="discard-local-draft-btn">Ocultar</button>
-    </div>
+  <div id="completeness-banner" class="flash flash--warn" style="margin-top:18px;<%= completeness.complete ? 'display:none;' : '' %>">
+    <strong>Faltan datos obligatorios para enviar a firmas:</strong>
+    <span id="completeness-list"><%= completeness.required.join(' · ') %></span>.
   </div>
-
-  <% if (!completeness.complete) { %>
-    <div class="flash flash--warn" style="margin-top:18px">
-      <strong>Faltan datos para enviar a firmas:</strong>
-      <%= completeness.required.join(' · ') %>.
-    </div>
-  <% } %>
 
   <!-- Foto del ingreso -->
   <section class="card" style="margin-top:18px">
@@ -84,9 +85,18 @@
     </div>
   </section>
 
+  <%
+    const selectedSet = new Set((gsb.selected_by_list || []).map(s => s.toUpperCase()));
+    const extraSelectors = (gsb.selected_by_list || []).filter(s => !GSB_SELECTORS.some(o => o.toUpperCase() === s.toUpperCase()));
+    const presetSchedules = GSB_SCHEDULES || [];
+    const isPresetSchedule = !gsb.schedule || presetSchedules.includes(gsb.schedule);
+    const va = gsb.va || {};
+  %>
+
   <form id="gsb-cover-form" class="gsb-form" method="post" action="/admin/candidatos/<%= candidate.id %>/caratula" style="margin-top:18px">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
 
+    <!-- SECCIÓN 1: DATOS DEL POSTULANTE -->
     <section class="gsb-sec">
       <div class="gsb-sec__title"><span class="gsb-num">1</span> Datos del postulante</div>
       <div class="gsb-sec__body">
@@ -95,59 +105,127 @@
             <label class="gsb-field__label" for="c-name">Postulante (apellido, nombre) *</label>
             <input class="input" id="c-name" name="full_name" value="<%= gsb.full_name %>" maxlength="140" required placeholder="APELLIDO, NOMBRE">
           </div>
+
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-age">Edad</label>
-            <input class="input" id="c-age" name="age" value="<%= gsb.age %>" maxlength="40" placeholder="Ej.: 31 años">
+            <input class="input" id="c-age" name="age" value="<%= gsb.age %>" maxlength="40" placeholder="Ej.: 27 años">
           </div>
+
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-branch">Sucursal / Localidad *</label>
             <select class="input" id="c-branch" name="branch" required>
               <option value="">Elegir sucursal</option>
               <% GSB_BRANCHES.forEach(function (branch) { %>
-                <option value="<%= branch %>" <%= gsb.branch === branch ? 'selected' : '' %>><%= branch %></option>
+                <option value="<%= branch %>" <%= gsb.branch.toLowerCase() === branch.toLowerCase() ? 'selected' : '' %>><%= branch %></option>
               <% }) %>
             </select>
           </div>
-          <div class="gsb-field">
-            <label class="gsb-field__label" for="c-selected">Seleccionado por</label>
-            <input class="input" id="c-selected" name="selected_by" value="<%= gsb.selected_by %>" maxlength="140" placeholder="APELLIDO, NOMBRE">
+
+          <!-- 01: Seleccionado por (selección múltiple simultánea) -->
+          <div class="gsb-field gsb-field--full">
+            <label class="gsb-field__label">Seleccionado por (podés marcar varias opciones)</label>
+            <input type="hidden" name="selected_by" id="c-selected" value="<%= gsb.selected_by %>">
+            <div class="gsb-multiselect" id="selected-by-group">
+              <% GSB_SELECTORS.forEach(function (opt) { %>
+                <% const isOn = selectedSet.has(opt.toUpperCase()); %>
+                <label class="gsb-chip-check<%= isOn ? ' is-checked' : '' %>">
+                  <input type="checkbox" data-selector-opt value="<%= opt %>" <%= isOn ? 'checked' : '' %>>
+                  <span><%= opt %></span>
+                </label>
+              <% }) %>
+              <% extraSelectors.forEach(function (opt) { %>
+                <label class="gsb-chip-check is-checked">
+                  <input type="checkbox" data-selector-opt value="<%= opt %>" checked>
+                  <span><%= opt %></span>
+                </label>
+              <% }) %>
+            </div>
           </div>
+
+          <!-- 02: Prueba técnica (N/A y 1% al 100%) -->
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-test">Prueba técnica</label>
-            <input class="input" id="c-test" name="technical_test" value="<%= gsb.technical_test %>" maxlength="120" placeholder="Resultado / N/A">
+            <select class="input" id="c-test" name="technical_test">
+              <option value="">Seleccionar</option>
+              <% const normTest = gsb.technical_test && /^\d+$/.test(gsb.technical_test) ? `${gsb.technical_test}%` : gsb.technical_test; %>
+              <% if (normTest && !GSB_TECHNICAL_TEST_OPTIONS.includes(normTest)) { %>
+                <option value="<%= gsb.technical_test %>" selected><%= gsb.technical_test %></option>
+              <% } %>
+              <% GSB_TECHNICAL_TEST_OPTIONS.forEach(function (opt) { %>
+                <option value="<%= opt %>" <%= normTest === opt ? 'selected' : '' %>><%= opt %></option>
+              <% }) %>
+            </select>
           </div>
+
+          <!-- 03: Fit cultural (ALTO / MEDIO / BAJO) -->
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-fit">Fit cultural</label>
-            <input class="input" id="c-fit" name="cultural_fit" value="<%= gsb.cultural_fit %>" maxlength="80" placeholder="Ej.: 8/10">
+            <select class="input" id="c-fit" name="cultural_fit">
+              <option value="">Seleccionar</option>
+              <% const upperFit = (gsb.cultural_fit || '').toUpperCase(); %>
+              <% GSB_CULTURAL_FIT_OPTIONS.forEach(function (opt) { %>
+                <option value="<%= opt %>" <%= upperFit === opt || (opt === 'ALTO' && upperFit.includes('ALTO')) || (opt === 'MEDIO' && upperFit.includes('MEDIO')) || (opt === 'BAJO' && upperFit.includes('BAJO')) ? 'selected' : '' %>><%= opt %></option>
+              <% }) %>
+            </select>
           </div>
+
+          <!-- 04: Función (con buscador + PASANTE y TÉCNICO SEGURIDAD E HIGIENE) -->
           <div class="gsb-field">
-            <label class="gsb-field__label" for="c-function">Función</label>
-            <input class="input" id="c-function" name="job_function" value="<%= gsb.job_function %>" maxlength="140" placeholder="Ej.: Asesor">
+            <label class="gsb-field__label" for="c-function">Función (nómina vigente)</label>
+            <div class="gsb-combo" data-combo="functions">
+              <input class="input" id="c-function" name="job_function" value="<%= gsb.job_function %>" maxlength="140" autocomplete="off" placeholder="Buscar o elegir función (ej.: PASANTE)...">
+              <div class="gsb-combo__list" hidden></div>
+            </div>
           </div>
+
+          <!-- 05: Sector (con buscador nómina vigente) -->
           <div class="gsb-field">
-            <label class="gsb-field__label" for="c-sector">Sector</label>
-            <input class="input" id="c-sector" name="sector" value="<%= gsb.sector %>" maxlength="120" placeholder="Ej.: Repuestos">
+            <label class="gsb-field__label" for="c-sector">Sector (nómina vigente)</label>
+            <div class="gsb-combo" data-combo="sectors">
+              <input class="input" id="c-sector" name="sector" value="<%= gsb.sector %>" maxlength="120" autocomplete="off" placeholder="Buscar o elegir sector...">
+              <div class="gsb-combo__list" hidden></div>
+            </div>
           </div>
+
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-area">Área</label>
-            <input class="input" id="c-area" name="area" value="<%= gsb.area %>" maxlength="140" placeholder="Ej.: Comercial">
+            <div class="gsb-combo" data-combo="areas">
+              <input class="input" id="c-area" name="area" value="<%= gsb.area %>" maxlength="140" autocomplete="off" placeholder="Buscar o elegir área...">
+              <div class="gsb-combo__list" hidden></div>
+            </div>
           </div>
+
+          <!-- 06: Responsable nacional (nómina vigente) -->
           <div class="gsb-field">
-            <label class="gsb-field__label" for="c-national">Responsable nacional</label>
-            <input class="input" id="c-national" name="national_manager" value="<%= gsb.national_manager %>" maxlength="140" placeholder="APELLIDO, NOMBRE">
+            <label class="gsb-field__label" for="c-national">Responsable nacional (nómina)</label>
+            <div class="gsb-combo" data-combo="national_managers">
+              <input class="input" id="c-national" name="national_manager" value="<%= gsb.national_manager %>" maxlength="140" autocomplete="off" placeholder="Buscar responsable nacional...">
+              <div class="gsb-combo__list" hidden></div>
+            </div>
           </div>
+
+          <!-- 07: Responsable sector / sucursal (nómina vigente) -->
           <div class="gsb-field">
-            <label class="gsb-field__label" for="c-bmanager">Responsable sector / sucursal</label>
-            <input class="input" id="c-bmanager" name="branch_manager" value="<%= gsb.branch_manager %>" maxlength="140" placeholder="APELLIDO, NOMBRE">
+            <label class="gsb-field__label" for="c-bmanager">Responsable sector / sucursal (nómina)</label>
+            <div class="gsb-combo" data-combo="branch_managers">
+              <input class="input" id="c-bmanager" name="branch_manager" value="<%= gsb.branch_manager %>" maxlength="140" autocomplete="off" placeholder="Buscar responsable sector/sucursal...">
+              <div class="gsb-combo__list" hidden></div>
+            </div>
           </div>
+
+          <!-- 08: Líder / Tutor directo (nómina vigente) -->
           <div class="gsb-field">
-            <label class="gsb-field__label" for="c-leader">Líder / Tutor directo</label>
-            <input class="input" id="c-leader" name="direct_leader" value="<%= gsb.direct_leader %>" maxlength="140" placeholder="APELLIDO, NOMBRE">
+            <label class="gsb-field__label" for="c-leader">Líder / Tutor directo (nómina)</label>
+            <div class="gsb-combo" data-combo="direct_leaders">
+              <input class="input" id="c-leader" name="direct_leader" value="<%= gsb.direct_leader %>" maxlength="140" autocomplete="off" placeholder="Buscar líder o tutor directo...">
+              <div class="gsb-combo__list" hidden></div>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
+    <!-- SECCIÓN 2: FUENTES DE RECLUTAMIENTO (09: Institutos Educativos) -->
     <section class="gsb-sec">
       <div class="gsb-sec__title"><span class="gsb-num">2</span> Fuentes de reclutamiento</div>
       <div class="gsb-sec__body">
@@ -164,13 +242,13 @@
           </div>
           <div>
             <div class="gsb-field">
-              <div class="gsb-field__label">Tipo de puesto</div>
+              <div class="gsb-field__label">Tipo de puesto *</div>
               <div class="gsb-toggle-edit">
                 <label><input type="radio" name="position_type" value="nuevo" <%= gsb.position_type === 'nuevo' ? 'checked' : '' %>><span>Puesto nuevo</span></label>
                 <label><input type="radio" name="position_type" value="reemplazo" <%= gsb.position_type === 'reemplazo' ? 'checked' : '' %>><span>Reemplazo</span></label>
               </div>
             </div>
-            <div class="gsb-field gsb-only-reemplazo">
+            <div class="gsb-field gsb-only-reemplazo" id="reemplazo-box" style="<%= gsb.position_type === 'reemplazo' ? '' : 'display:none;' %>">
               <label class="gsb-field__label" for="c-replaces">Reemplaza a (apellido, nombre)</label>
               <input class="input" id="c-replaces" name="replaces_name" value="<%= gsb.replaces_name %>" maxlength="140" placeholder="APELLIDO, NOMBRE">
             </div>
@@ -179,26 +257,48 @@
       </div>
     </section>
 
+    <!-- SECCIÓN 3: CONDICIONES DE CONTRATACIÓN (10 Convenio/Categoría con buscador, 11 Horario, E.11 Pasantías) -->
     <section class="gsb-sec">
       <div class="gsb-sec__title"><span class="gsb-num">3</span> Condiciones de contratación</div>
       <div class="gsb-sec__body">
         <div class="gsb-grid gsb-g3">
+          <!-- 10: Convenio (CCT) vinculado con buscador -->
+          <div class="gsb-field">
+            <label class="gsb-field__label" for="c-cct">Convenio (CCT)</label>
+            <div class="gsb-combo" data-combo="convenios">
+              <input class="input" id="c-cct" name="cct" value="<%= gsb.cct %>" maxlength="120" autocomplete="off" placeholder="Buscar convenio (ej.: COMERCIO, SMATA)...">
+              <div class="gsb-combo__list" hidden></div>
+            </div>
+          </div>
+
+          <!-- 10: Categoría convenio vinculada con buscador -->
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-agreement">Categoría convenio</label>
-            <input class="input" id="c-agreement" name="agreement_category" value="<%= gsb.agreement_category %>" maxlength="120" placeholder="Ej.: Vendedor A">
+            <div class="gsb-combo" data-combo="categorias">
+              <input class="input" id="c-agreement" name="agreement_category" value="<%= gsb.agreement_category %>" maxlength="140" autocomplete="off" placeholder="Buscar categoría del convenio...">
+              <div class="gsb-combo__list" hidden></div>
+            </div>
           </div>
+
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-gsbcat">Categoría Grúas San Blas</label>
-            <input class="input" id="c-gsbcat" name="gsb_category" value="<%= gsb.gsb_category %>" maxlength="80" placeholder="Ej.: 6.5">
+            <input class="input" id="c-gsbcat" name="gsb_category" value="<%= gsb.gsb_category %>" maxlength="80" placeholder="Ej.: 1 / 6.5">
           </div>
+
+          <!-- 11: Horario predefinido + OTRO -->
           <div class="gsb-field">
-            <label class="gsb-field__label" for="c-schedule">Horario</label>
-            <input class="input" id="c-schedule" name="schedule" value="<%= gsb.schedule %>" maxlength="120" placeholder="Ej.: 8.00 a 18 hs">
+            <label class="gsb-field__label" for="c-schedule-select">Horario</label>
+            <select class="input" id="c-schedule-select">
+              <option value="">Seleccionar horario</option>
+              <% presetSchedules.forEach(function (sch) { %>
+                <option value="<%= sch %>" <%= gsb.schedule === sch ? 'selected' : '' %>><%= sch %></option>
+              <% }) %>
+              <option value="__OTRO__" <%= (!isPresetSchedule && gsb.schedule) ? 'selected' : '' %>>OTRO (ingreso manual)</option>
+            </select>
+            <input class="input" id="c-schedule-custom" placeholder="Escribir horario manual (ej.: Lun a Vie 09:00 a 16:00 hs)" value="<%= (!isPresetSchedule && gsb.schedule) ? gsb.schedule : '' %>" style="margin-top:6px;<%= (!isPresetSchedule && gsb.schedule) ? '' : 'display:none;' %>">
+            <input type="hidden" name="schedule" id="c-schedule" value="<%= gsb.schedule %>">
           </div>
-          <div class="gsb-field">
-            <label class="gsb-field__label" for="c-cct">CCT</label>
-            <input class="input" id="c-cct" name="cct" value="<%= gsb.cct %>" maxlength="120" placeholder="Ej.: Comercio">
-          </div>
+
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-overtime">Horas extra</label>
             <select class="input" id="c-overtime" name="overtime">
@@ -207,6 +307,7 @@
               <option value="SI" <%= gsb.overtime === 'SI' ? 'selected' : '' %>>SI</option>
             </select>
           </div>
+
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-card">Tarjeta corporativa</label>
             <select class="input" id="c-card" name="corporate_card">
@@ -215,21 +316,91 @@
               <option value="SI" <%= gsb.corporate_card === 'SI' ? 'selected' : '' %>>SI</option>
             </select>
           </div>
-          <div class="gsb-field">
+
+          <!-- E.11: Sueldo Bruto oculto automáticamente cuando Función = PASANTE -->
+          <div class="gsb-field" id="field-gross-salary" style="<%= gsb.is_pasante ? 'display:none;' : '' %>">
             <label class="gsb-field__label" for="c-gross">Sueldo bruto ($)</label>
             <input class="input" id="c-gross" name="gross_salary" value="<%= gsb.gross_salary %>" maxlength="40" inputmode="numeric" placeholder="0">
           </div>
+
+          <div class="gsb-field" id="field-gross-pasante-note" style="<%= gsb.is_pasante ? '' : 'display:none;' %>">
+            <label class="gsb-field__label">Sueldo bruto ($)</label>
+            <div class="input" style="background:#f8fafc;color:#64748b;display:flex;align-items:center;font-size:12.5px">No aplica (Pasantía · asignación estímulo neta)</div>
+          </div>
+
           <div class="gsb-field">
-            <label class="gsb-field__label" for="c-net">Sueldo neto ($)</label>
+            <label class="gsb-field__label" for="c-net" id="label-net-salary"><%= gsb.is_pasante ? 'Asignación estímulo neta ($)' : 'Sueldo neto ($)' %></label>
             <input class="input" id="c-net" name="net_salary" value="<%= gsb.net_salary %>" maxlength="40" inputmode="numeric" placeholder="0">
           </div>
-          <div class="gsb-field">
-            <label class="gsb-field__label" for="c-va">Valor agregado (%)</label>
-            <input class="input" id="c-va" name="value_added" value="<%= gsb.value_added %>" maxlength="40" inputmode="decimal" placeholder="0,00">
-          </div>
+
           <div class="gsb-field gsb-field--full">
             <label class="gsb-field__label" for="c-obs">Observaciones</label>
-            <textarea class="textarea" id="c-obs" name="observations" rows="3" maxlength="500" placeholder="Ej.: Prepaga + vehículo asignado + notebook + esquema de comisiones"><%= gsb.observations %></textarea>
+            <textarea class="textarea" id="c-obs" name="observations" rows="3" maxlength="500" placeholder="Ej.: Cobertura médica + ART + notebook"><%= gsb.observations %></textarea>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN B (OBSERVACIÓN 14): VALOR AGREGADO ESPERADO EN USD (OBLIGATORIO) -->
+    <section class="gsb-sec">
+      <div class="gsb-sec__title"><span class="gsb-num">4</span> Valor Agregado Esperado · Proyección Inicial en USD *</div>
+      <div class="gsb-sec__body">
+        <p class="hint" style="margin:0 0 12px">Toda incorporación cuantifica su impacto económico mensual proyectado en USD antes de enviar a firma (Tipo de cambio vigente: <b>1 USD = $<%= vaConfig.usd_rate.toLocaleString('es-AR') %> ARS</b> · <a href="/admin/parametros">ajustar escala</a>).</p>
+
+        <div class="va-mode-cards" id="va-mode-cards">
+          <label class="va-mode-card<%= va.modality === 'genera' ? ' is-active' : '' %>">
+            <input type="radio" name="va_modality" value="genera" <%= va.modality === 'genera' ? 'checked' : '' %>>
+            <div>
+              <strong style="display:block;font-size:13px;color:#0f172a">1. Genera Resultados</strong>
+              <span style="font-size:11.5px;color:#64748b">Áreas: Ventas, ATC, Rental, Maquinar · Impacto mensual directo en USD.</span>
+            </div>
+          </label>
+          <label class="va-mode-card<%= (!va.modality || va.modality === 'apoya') ? ' is-active' : '' %>">
+            <input type="radio" name="va_modality" value="apoya" <%= (!va.modality || va.modality === 'apoya') ? 'checked' : '' %>>
+            <div>
+              <strong style="display:block;font-size:13px;color:#0f172a">2. Apoya Resultados</strong>
+              <span style="font-size:11.5px;color:#64748b">Áreas: Sistemas, Logística, Oficina Técnica, RRHH, Administración, Marketing · Ahorro de horas × Valor Hora Estándar.</span>
+            </div>
+          </label>
+        </div>
+
+        <div class="gsb-grid gsb-g2">
+          <div class="gsb-field gsb-field--full">
+            <label class="gsb-field__label" for="c-va-result">¿Qué resultado concreto esperamos de esta incorporación? *</label>
+            <input class="input" id="c-va-result" name="va_expected_result" value="<%= va.expected_result || '' %>" maxlength="240" placeholder="Ej.: Seguimiento de órdenes técnicas y liberación operativa al líder de taller">
+          </div>
+
+          <div class="gsb-field" id="va-genera-fields" style="<%= va.modality === 'genera' ? '' : 'display:none;' %>">
+            <label class="gsb-field__label" for="c-va-usd">Monto mensual estimado en USD *</label>
+            <input class="input" id="c-va-usd" name="va_monthly_usd" value="<%= va.monthly_usd || '' %>" inputmode="decimal" placeholder="Ej.: 2000">
+          </div>
+
+          <div class="gsb-field" id="va-apoya-level-field" style="<%= (!va.modality || va.modality === 'apoya') ? '' : 'display:none;' %>">
+            <label class="gsb-field__label" for="c-va-level">¿A qué nivel de puesto le libera horas? *</label>
+            <select class="input" id="c-va-level" name="va_freed_level">
+              <option value="">Elegir nivel de la escala GSB</option>
+              <% vaConfig.levels.forEach(function (lvl) { %>
+                <option value="<%= lvl.id %>" data-usd="<%= lvl.hourly_usd %>" <%= va.freed_level === lvl.id ? 'selected' : '' %>>
+                  <%= lvl.label %> — USD <%= lvl.hourly_usd %>/hora ($<%= lvl.hourly_ars.toLocaleString('es-AR') %> ARS/h)
+                </option>
+              <% }) %>
+            </select>
+          </div>
+
+          <div class="gsb-field" id="va-apoya-hours-field" style="<%= (!va.modality || va.modality === 'apoya') ? '' : 'display:none;' %>">
+            <label class="gsb-field__label" for="c-va-hours">Horas mensuales ahorradas *</label>
+            <input class="input" id="c-va-hours" name="va_hours_saved" value="<%= va.hours_saved || '' %>" inputmode="decimal" placeholder="Ej.: 20">
+          </div>
+        </div>
+
+        <input type="hidden" name="value_added" id="c-va" value="<%= gsb.value_added %>">
+
+        <div class="va-preview-box">
+          <div class="va-preview-box__main" id="va-preview-text">
+            <%= va.summary_text || 'Completá el resultado esperado y los valores para calcular la Proyección Inicial en USD/mes.' %>
+          </div>
+          <div class="va-preview-box__note">
+            Identificado como <strong>proyección inicial estimada</strong> (no rentabilidad efectivamente generada). Se conservará para comparar con resultados reales a los 30, 60 y 90 días.
           </div>
         </div>
       </div>
@@ -241,7 +412,7 @@
     </div>
   </form>
 
-  <!-- Barra flotante inferior de acciones para mayor comodidad al llenar -->
+  <!-- Barra flotante inferior de acciones -->
   <div class="sticky-save-bar" id="sticky-save-bar">
     <div class="container sticky-save-bar__inner">
       <div class="sticky-save-bar__status" id="sticky-save-status">
@@ -250,6 +421,7 @@
       </div>
       <div class="sticky-save-bar__actions">
         <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>">Volver al expediente</a>
+        <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>/informe-entrevista">Ir al Informe</a>
         <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>/pdf" target="_blank" rel="noopener">Ver PDF</a>
         <button class="btn btn--sm" type="button" id="sticky-save-btn" style="background:#0f172a;color:#fff;font-weight:700">Guardar carátula</button>
       </div>
@@ -260,71 +432,260 @@
 <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
 document.addEventListener('DOMContentLoaded', function() {
   const CANDIDATE_ID = <%= candidate.id %>;
+  const NOMINA = <%- JSON.stringify(nomina || {}).replace(/</g, '\\u003c') %>;
+  const CONVENIOS = <%- JSON.stringify(convenios || []).replace(/</g, '\\u003c') %>;
+  const VA_CONFIG = <%- JSON.stringify(vaConfig || {}).replace(/</g, '\\u003c') %>;
+  const AREAS_LIST = ['Ventas / ATC / Rental / MaquinAr','Oficina Técnica','Depósito y Logística','Administración','Sistemas','Recursos Humanos','Marketing','Servicios Generales','Dirección','Capacitación'];
+
   const csrfToken = document.querySelector('input[name="_csrf"]')?.value || document.querySelector('meta[name="csrf-token"]')?.content || '';
   const form = document.getElementById('gsb-cover-form');
   const statusEl = document.getElementById('cover-save-status');
+  const stickySaveBtn = document.getElementById('sticky-save-btn');
+  const stickyStatusText = document.getElementById('sticky-status-text');
 
   if (!form) return;
 
-  // 1. Restaurar borrador de localStorage si existe
-  const draftBanner = document.getElementById('local-draft-banner');
-  const restoreDraftBtn = document.getElementById('restore-local-draft-btn');
-  const discardDraftBtn = document.getElementById('discard-local-draft-btn');
+  // 1. Multi-select "Seleccionado por"
+  const selectedHidden = document.getElementById('c-selected');
+  function syncSelectedBy() {
+    const vals = [];
+    document.querySelectorAll('[data-selector-opt]').forEach(function(cb) {
+      const chip = cb.closest('.gsb-chip-check');
+      if (chip) chip.classList.toggle('is-checked', cb.checked);
+      if (cb.checked) vals.push(cb.value);
+    });
+    if (selectedHidden) selectedHidden.value = vals.join(' · ');
+  }
+  document.querySelectorAll('[data-selector-opt]').forEach(function(cb) {
+    cb.addEventListener('change', function() {
+      syncSelectedBy();
+      triggerAutoSave();
+    });
+  });
 
-  try {
-    const localDraft = localStorage.getItem('gsb_cover_' + CANDIDATE_ID);
-    if (localDraft) {
-      const parsed = JSON.parse(localDraft);
-      if (parsed && typeof parsed === 'object') {
-        const filledKeys = Object.keys(parsed).filter(function(k) {
-          const v = parsed[k];
-          return v !== null && v !== undefined && v !== '' && (!Array.isArray(v) || v.length > 0);
-        });
+  // 2. Tipo de puesto -> mostrar/ocultar Reemplaza a
+  form.querySelectorAll('input[name="position_type"]').forEach(function(r) {
+    r.addEventListener('change', function() {
+      const box = document.getElementById('reemplazo-box');
+      if (box) box.style.display = (r.value === 'reemplazo' && r.checked) ? '' : 'none';
+    });
+  });
 
-        if (filledKeys.length > 0) {
-          if (draftBanner) draftBanner.style.display = 'flex';
+  // 3. Fuentes de reclutamiento visual check
+  form.querySelectorAll('input[name="recruitment_sources"]').forEach(function(cb) {
+    cb.addEventListener('change', function() {
+      const lbl = cb.closest('.gsb-medio');
+      const chk = lbl?.querySelector('.gsb-check');
+      if (lbl) lbl.classList.toggle('gsb-medio--on', cb.checked);
+      if (chk) chk.classList.toggle('gsb-check--on', cb.checked);
+    });
+  });
 
-          function applyDraft() {
-            Object.entries(parsed).forEach(function([name, val]) {
-              if (!name || val === undefined) return;
-              const el = form.elements[name];
-              if (!el) return;
-              if (el instanceof RadioNodeList || el.type === 'radio') {
-                const radio = form.querySelector('input[name="' + name + '"][value="' + val + '"]');
-                if (radio) radio.checked = true;
-              } else if (el.type === 'checkbox') {
-                if (Array.isArray(val)) {
-                  form.querySelectorAll('input[name="' + name + '"]').forEach(function(cb) {
-                    cb.checked = val.includes(cb.value);
-                  });
-                } else {
-                  el.checked = Boolean(val);
-                }
-              } else if (val) {
-                el.value = val;
-              }
-            });
-            triggerAutoSave();
-            if (draftBanner) {
-              draftBanner.className = 'flash flash--info';
-              draftBanner.innerHTML = '<strong>✓ Borrador aplicado con éxito.</strong> Los datos se sincronizaron con el servidor.';
-              setTimeout(function() { draftBanner.style.display = 'none'; }, 4000);
-            }
-          }
-
-          // Aplicar automáticamente para recuperar cualquier dato no guardado
-          applyDraft();
-
-          if (restoreDraftBtn) restoreDraftBtn.onclick = applyDraft;
-          if (discardDraftBtn) discardDraftBtn.onclick = function() {
-            if (draftBanner) draftBanner.style.display = 'none';
-          };
-        }
-      }
+  // 4. Horario predefinido + OTRO
+  const schSelect = document.getElementById('c-schedule-select');
+  const schCustom = document.getElementById('c-schedule-custom');
+  const schHidden = document.getElementById('c-schedule');
+  function syncSchedule() {
+    if (!schSelect || !schHidden) return;
+    if (schSelect.value === '__OTRO__') {
+      if (schCustom) schCustom.style.display = '';
+      schHidden.value = (schCustom?.value || '').trim();
+    } else {
+      if (schCustom) schCustom.style.display = 'none';
+      schHidden.value = schSelect.value;
     }
-  } catch (e) {}
+  }
+  schSelect?.addEventListener('change', function() {
+    syncSchedule();
+    if (schSelect.value === '__OTRO__') schCustom?.focus();
+    triggerAutoSave();
+  });
+  schCustom?.addEventListener('input', function() {
+    syncSchedule();
+    triggerAutoSave();
+  });
 
+  // 5. Lógica condicional Pasantías (Función = PASANTE -> oculta Sueldo Bruto)
+  const funcInput = document.getElementById('c-function');
+  function syncPasanteLogic() {
+    const isPasante = (funcInput?.value || '').trim().toUpperCase() === 'PASANTE';
+    const grossField = document.getElementById('field-gross-salary');
+    const pasanteNote = document.getElementById('field-gross-pasante-note');
+    const netLabel = document.getElementById('label-net-salary');
+    if (grossField) grossField.style.display = isPasante ? 'none' : '';
+    if (pasanteNote) pasanteNote.style.display = isPasante ? '' : 'none';
+    if (netLabel) netLabel.textContent = isPasante ? 'Asignación estímulo neta ($)' : 'Sueldo neto ($)';
+    if (isPasante) {
+      const grossIn = document.getElementById('c-gross');
+      if (grossIn) grossIn.value = '';
+    }
+  }
+  funcInput?.addEventListener('input', syncPasanteLogic);
+  funcInput?.addEventListener('change', syncPasanteLogic);
+
+  // 6. Valor Agregado Esperado (cálculo automático en vivo en USD)
+  let vaUserPickedModality = Boolean(<%= Boolean(va.modality) %>);
+  function getSelectedVaModality() {
+    const checked = form.querySelector('input[name="va_modality"]:checked');
+    return checked ? checked.value : 'apoya';
+  }
+
+  function setVaModality(mod) {
+    form.querySelectorAll('input[name="va_modality"]').forEach(function(r) {
+      r.checked = (r.value === mod);
+      r.closest('.va-mode-card')?.classList.toggle('is-active', r.checked);
+    });
+    const genF = document.getElementById('va-genera-fields');
+    const apLvl = document.getElementById('va-apoya-level-field');
+    const apHrs = document.getElementById('va-apoya-hours-field');
+    if (genF) genF.style.display = mod === 'genera' ? '' : 'none';
+    if (apLvl) apLvl.style.display = mod === 'apoya' ? '' : 'none';
+    if (apHrs) apHrs.style.display = mod === 'apoya' ? '' : 'none';
+    recalcVa();
+  }
+
+  form.querySelectorAll('input[name="va_modality"]').forEach(function(r) {
+    r.addEventListener('change', function() {
+      vaUserPickedModality = true;
+      setVaModality(r.value);
+      triggerAutoSave();
+    });
+  });
+
+  function maybeAutoSuggestModality() {
+    if (vaUserPickedModality) return;
+    const areaText = ((document.getElementById('c-area')?.value || '') + ' ' + (document.getElementById('c-sector')?.value || '')).toUpperCase();
+    const isGenera = ['VENTAS', 'COMERCIAL', 'ATC', 'RENTAL', 'MAQUINAR', 'MARKETPLACE'].some(function(k) { return areaText.includes(k); });
+    setVaModality(isGenera ? 'genera' : 'apoya');
+  }
+
+  function recalcVa() {
+    const mod = getSelectedVaModality();
+    const resTx = (document.getElementById('c-va-result')?.value || '').trim();
+    const previewEl = document.getElementById('va-preview-text');
+    const hiddenVa = document.getElementById('c-va');
+    let usd = 0;
+
+    if (mod === 'genera') {
+      const mVal = Number(String(document.getElementById('c-va-usd')?.value || '').replace(/[^\d.]/g, '')) || 0;
+      usd = Math.round(mVal);
+    } else {
+      const lvlSel = document.getElementById('c-va-level');
+      const opt = lvlSel?.selectedOptions?.[0];
+      const hourlyUsd = Number(opt?.dataset?.usd || 0);
+      const hrs = Number(String(document.getElementById('c-va-hours')?.value || '').replace(/[^\d.]/g, '')) || 0;
+      usd = Math.round(hrs * hourlyUsd);
+    }
+
+    if (usd > 0 && resTx) {
+      const summary = 'Proyección inicial: USD ' + usd.toLocaleString('es-AR') + '/mes (' + resTx + ')';
+      if (previewEl) previewEl.textContent = summary;
+      if (hiddenVa) hiddenVa.value = summary;
+    } else if (usd > 0) {
+      if (previewEl) previewEl.textContent = 'Proyección inicial: USD ' + usd.toLocaleString('es-AR') + '/mes — falta completar "¿Qué resultado esperamos?"';
+    } else {
+      if (previewEl) previewEl.textContent = 'Completá el resultado esperado y los valores para calcular la Proyección Inicial en USD/mes.';
+    }
+  }
+
+  ['c-va-result', 'c-va-usd', 'c-va-level', 'c-va-hours'].forEach(function(id) {
+    const el = document.getElementById(id);
+    el?.addEventListener('input', recalcVa);
+    el?.addEventListener('change', recalcVa);
+  });
+  setVaModality(getSelectedVaModality());
+
+  // 7. Desplegables con buscador (Nómina + Convenios y Categorías vinculados)
+  function getOptionsForCombo(type) {
+    if (type === 'functions') return (NOMINA.functions || []).map(x => ({ value: x, label: x }));
+    if (type === 'sectors') return (NOMINA.sectors || []).map(x => ({ value: x, label: x }));
+    if (type === 'areas') return AREAS_LIST.map(x => ({ value: x, label: x }));
+    if (type === 'national_managers') return (NOMINA.national_managers || []).map(x => ({ value: x, label: x }));
+    if (type === 'branch_managers') return (NOMINA.branch_managers || []).map(x => ({ value: x, label: x }));
+    if (type === 'direct_leaders') return (NOMINA.direct_leaders || []).map(x => ({ value: x, label: x }));
+    if (type === 'convenios') return CONVENIOS.map(c => ({ value: c.convenio, label: c.convenio }));
+    if (type === 'categorias') {
+      const currentCct = (document.getElementById('c-cct')?.value || '').trim().toUpperCase();
+      const matchedConv = CONVENIOS.find(c => c.convenio.toUpperCase() === currentCct);
+      if (matchedConv) {
+        return matchedConv.categorias.map(cat => ({ value: cat, label: cat, convenio: matchedConv.convenio }));
+      }
+      const all = [];
+      CONVENIOS.forEach(c => {
+        c.categorias.forEach(cat => {
+          all.push({ value: cat, label: cat + '  ·  [' + c.convenio + ']', convenio: c.convenio });
+        });
+      });
+      return all;
+    }
+    return [];
+  }
+
+  document.querySelectorAll('[data-combo]').forEach(function(wrap) {
+    const type = wrap.dataset.combo;
+    const input = wrap.querySelector('input');
+    const list = wrap.querySelector('.gsb-combo__list');
+    if (!input || !list) return;
+
+    function render(filterText) {
+      const q = String(filterText || '').trim().toLowerCase();
+      const opts = getOptionsForCombo(type).filter(function(o) {
+        return !q || o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q);
+      });
+      if (!opts.length) {
+        list.hidden = true;
+        return;
+      }
+      list.innerHTML = opts.slice(0, 60).map(function(o) {
+        const escVal = o.value.replace(/"/g, '&quot;');
+        const escConv = (o.convenio || '').replace(/"/g, '&quot;');
+        const escLbl = o.label.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+        return '<button type="button" class="gsb-combo__item" data-val="' + escVal + '" data-conv="' + escConv + '">' + escLbl + '</button>';
+      }).join('');
+      list.hidden = false;
+    }
+
+    input.addEventListener('focus', function() { render(''); });
+    input.addEventListener('input', function() {
+      render(input.value);
+      if (type === 'areas' || type === 'sectors') maybeAutoSuggestModality();
+    });
+
+    list.addEventListener('mousedown', function(e) {
+      const btn = e.target.closest('.gsb-combo__item');
+      if (!btn) return;
+      e.preventDefault();
+      input.value = btn.dataset.val;
+      if (type === 'convenios') {
+        const catIn = document.getElementById('c-agreement');
+        const convObj = CONVENIOS.find(c => c.convenio === btn.dataset.val);
+        if (convObj && convObj.categorias.length === 1 && catIn) {
+          catIn.value = convObj.categorias[0];
+        } else if (convObj && catIn && !convObj.categorias.includes(catIn.value)) {
+          catIn.value = '';
+        }
+      } else if (type === 'categorias' && btn.dataset.conv) {
+        const cctIn = document.getElementById('c-cct');
+        if (cctIn && !cctIn.value.trim()) cctIn.value = btn.dataset.conv;
+      }
+      list.hidden = true;
+      syncPasanteLogic();
+      if (type === 'areas' || type === 'sectors') maybeAutoSuggestModality();
+      triggerAutoSave();
+    });
+
+    input.addEventListener('blur', function() {
+      setTimeout(function() { list.hidden = true; }, 160);
+    });
+  });
+
+  // 8. Recolección completa de datos y autoguardado
   function collectFormData() {
+    syncSelectedBy();
+    syncSchedule();
+    syncPasanteLogic();
+    recalcVa();
+
     const data = {};
     const elements = form.elements;
     const sources = [];
@@ -349,13 +710,22 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   let autoSaveTimer = null;
-  const stickySaveBtn = document.getElementById('sticky-save-btn');
-  const stickyStatusText = document.getElementById('sticky-status-text');
-
   if (stickySaveBtn) {
     stickySaveBtn.addEventListener('click', function() {
       form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
     });
+  }
+
+  function updateCompletenessBanner(completeness) {
+    const banner = document.getElementById('completeness-banner');
+    const list = document.getElementById('completeness-list');
+    if (!banner || !completeness) return;
+    if (completeness.complete) {
+      banner.style.display = 'none';
+    } else {
+      banner.style.display = '';
+      if (list) list.textContent = (completeness.required || []).join(' · ');
+    }
   }
 
   function triggerAutoSave() {
@@ -364,9 +734,7 @@ document.addEventListener('DOMContentLoaded', function() {
       localStorage.setItem('gsb_cover_' + CANDIDATE_ID, JSON.stringify(data));
     } catch (e) {}
 
-    if (statusEl) {
-      statusEl.innerHTML = '<span style="color:#d97706">⏳ Guardando automáticamente...</span>';
-    }
+    if (statusEl) statusEl.innerHTML = '<span style="color:#d97706">⏳ Guardando automáticamente...</span>';
     if (stickyStatusText) {
       stickyStatusText.textContent = 'Guardando cambios...';
       stickyStatusText.style.color = '#d97706';
@@ -378,6 +746,7 @@ document.addEventListener('DOMContentLoaded', function() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
           ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
         },
@@ -385,14 +754,13 @@ document.addEventListener('DOMContentLoaded', function() {
       })
       .then(function(res) { return res.json(); })
       .then(function(res) {
-        if (res.ok) {
-          if (statusEl) {
-            statusEl.innerHTML = '<span style="color:#16a34a">✓ Guardado automático (' + (res.savedAt || 'activo') + ')</span>';
-          }
+        if (res && res.ok) {
+          if (statusEl) statusEl.innerHTML = '<span style="color:#16a34a">✓ Guardado automático (' + (res.savedAt || 'activo') + ')</span>';
           if (stickyStatusText) {
             stickyStatusText.textContent = 'Guardado automático (' + (res.savedAt || 'activo') + ')';
             stickyStatusText.style.color = '#16a34a';
           }
+          if (res.completeness) updateCompletenessBanner(res.completeness);
         } else {
           throw new Error((res && res.error) || 'El servidor no confirmó el guardado');
         }
@@ -404,80 +772,54 @@ document.addEventListener('DOMContentLoaded', function() {
           window.__gsbRetry = setTimeout(triggerAutoSave, 4000);
         }
         if (stickyStatusText) {
-          stickyStatusText.textContent = 'Error al autoguardar';
+          stickyStatusText.textContent = 'Reintentando guardado...';
           stickyStatusText.style.color = '#ef4444';
         }
       });
-    }, 1000);
+    }, 800);
   }
 
   form.addEventListener('input', triggerAutoSave);
   form.addEventListener('change', triggerAutoSave);
 
-  // Manejo de envío manual para que nunca te saque de la pantalla si hay error de red
   form.addEventListener('submit', function(e) {
     e.preventDefault();
     clearTimeout(autoSaveTimer);
     const saveBtn = document.getElementById('btn-save-cover');
-    if (saveBtn) {
-      saveBtn.disabled = true;
-      saveBtn.textContent = 'Guardando...';
-    }
-    if (stickySaveBtn) {
-      stickySaveBtn.disabled = true;
-      stickySaveBtn.textContent = 'Guardando...';
-    }
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Guardando...'; }
+    if (stickySaveBtn) { stickySaveBtn.disabled = true; stickySaveBtn.textContent = 'Guardando...'; }
     const data = collectFormData();
-    try {
-      localStorage.setItem('gsb_cover_' + CANDIDATE_ID, JSON.stringify(data));
-    } catch (e) {}
 
     fetch('/admin/candidatos/' + CANDIDATE_ID + '/caratula/autosave', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
         ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
       },
       body: JSON.stringify(data)
     })
     .then(function(res) {
-      if (res.status === 401) {
-        throw new Error('Sesión vencida. Los datos quedaron a salvo en tu pantalla.');
-      }
+      if (res.status === 401) throw new Error('Sesión vencida. Abrí otra pestaña para ingresar y volvé a guardar.');
       return res.json();
     })
     .then(function(res) {
-      if (res.ok) {
-        if (statusEl) statusEl.innerHTML = '<span style="color:#16a34a">✓ Guardado correctamente</span>';
-        if (saveBtn) saveBtn.textContent = '✓ Guardado';
-        if (stickySaveBtn) stickySaveBtn.textContent = '✓ Guardado';
+      if (res && res.ok) {
         window.location.href = '/admin/candidatos/' + CANDIDATE_ID + '?ok=caratula';
       } else {
-        throw new Error(res.error || 'Error al guardar');
+        throw new Error((res && res.error) || 'Error al guardar');
       }
     })
     .catch(function(err) {
-      if (saveBtn) {
-        saveBtn.disabled = false;
-        saveBtn.textContent = 'Guardar carátula';
-      }
-      if (stickySaveBtn) {
-        stickySaveBtn.disabled = false;
-        stickySaveBtn.textContent = 'Guardar carátula';
-      }
-      if (statusEl) {
-        statusEl.innerHTML = '<span style="color:#ef4444">⚠️ ' + (err.message || 'Error al guardar') + '</span>';
-      }
-      if (stickyStatusText) {
-        stickyStatusText.textContent = 'Error al guardar';
-        stickyStatusText.style.color = '#ef4444';
-      }
-      alert('Aviso: ' + (err.message || 'Hubo un problema de conexión. Tus datos están preservados en el formulario.'));
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Guardar carátula'; }
+      if (stickySaveBtn) { stickySaveBtn.disabled = false; stickySaveBtn.textContent = 'Guardar carátula'; }
+      if (statusEl) statusEl.innerHTML = '<span style="color:#ef4444">⚠️ ' + (err.message || 'Error al guardar') + '</span>';
+      alert('Aviso: ' + (err.message || 'Hubo un problema de conexión. Tus datos siguen en pantalla.'));
     });
   });
 
-  // 2. Manejo asíncrono de foto sin recargar la página (así nunca se pierden los campos de texto)
+  // 9. Subida asíncrona de foto sin perder cambios del formulario
   const photoForm = document.getElementById('gsb-photo-form');
   const photoInput = document.getElementById('photo-file-input');
   const photoBox = document.getElementById('gsb-photo-box');
@@ -486,36 +828,31 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function uploadPhotoAsync(file) {
     if (!file) return;
+    const fd = new FormData();
+    fd.append('_csrf', csrfToken);
+    fd.append('photo', file);
     if (photoBadge) {
       photoBadge.style.display = 'inline-block';
       photoBadge.style.color = '#d97706';
       photoBadge.textContent = '⏳ Guardando foto...';
     }
-
-    const formData = new FormData();
-    formData.append('_csrf', csrfToken);
-    formData.append('photo', file);
-
     fetch('/admin/candidatos/' + CANDIDATE_ID + '/foto', {
       method: 'POST',
-      headers: {
-        'X-Requested-With': 'XMLHttpRequest',
-        'Accept': 'application/json'
-      },
-      body: formData
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+      body: fd
     })
-    .then(function(res) { return res.json(); })
+    .then(function(r) { return r.json(); })
     .then(function(data) {
       if (data.ok) {
+        photoBox.classList.add('gsb-photo--con-foto');
+        photoBox.innerHTML = '<img id="gsb-photo-img" src="' + (data.photoUrl || ('/admin/candidatos/' + CANDIDATE_ID + '/foto?v=' + Date.now())) + '" alt="Foto">';
+        if (photoDeleteForm) photoDeleteForm.style.display = '';
         if (photoBadge) {
           photoBadge.style.color = '#16a34a';
-          photoBadge.textContent = '✓ Foto guardada y protegida en la nube';
-          setTimeout(function() { photoBadge.style.display = 'none'; }, 4000);
+          photoBadge.textContent = '✓ Foto guardada en la nube';
         }
-        if (photoDeleteForm) photoDeleteForm.style.display = '';
-        triggerAutoSave();
       } else {
-        throw new Error(data.error || 'Error al subir');
+        throw new Error(data.error || 'Error al subir foto');
       }
     })
     .catch(function(err) {
@@ -526,60 +863,41 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  if (photoInput) {
-    photoInput.addEventListener('change', function() {
-      const file = photoInput.files && photoInput.files[0];
-      if (!file) return;
+  photoInput?.addEventListener('change', function() {
+    const file = photoInput.files && photoInput.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      photoBox.classList.add('gsb-photo--con-foto');
+      photoBox.innerHTML = '<img id="gsb-photo-img" src="' + ev.target.result + '" alt="Vista previa">';
+    };
+    reader.readAsDataURL(file);
+    uploadPhotoAsync(file);
+  });
 
-      const reader = new FileReader();
-      reader.onload = function(e) {
-        photoBox.classList.add('gsb-photo--con-foto');
-        photoBox.innerHTML = '<img id="gsb-photo-img" src="' + e.target.result + '" alt="Foto">';
-      };
-      reader.readAsDataURL(file);
+  photoForm?.addEventListener('submit', function(e) {
+    e.preventDefault();
+    const file = photoInput?.files?.[0];
+    if (file) uploadPhotoAsync(file);
+  });
 
-      uploadPhotoAsync(file);
+  photoDeleteForm?.addEventListener('submit', function(e) {
+    e.preventDefault();
+    if (!confirm('¿Quitar la foto del ingreso?')) return;
+    fetch('/admin/candidatos/' + CANDIDATE_ID + '/foto/eliminar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+      body: '_csrf=' + encodeURIComponent(csrfToken)
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (data.ok) {
+        photoBox.classList.remove('gsb-photo--con-foto');
+        photoBox.innerHTML = '<div class="gsb-photo__placeholder" aria-hidden="true"><span class="gsb-photo__icon">＋</span><span class="gsb-photo__tx">Foto del ingreso</span></div>';
+        photoDeleteForm.style.display = 'none';
+      }
     });
-  }
-
-  if (photoForm) {
-    photoForm.addEventListener('submit', function(e) {
-      e.preventDefault();
-      const file = photoInput.files && photoInput.files[0];
-      if (file) uploadPhotoAsync(file);
-    });
-  }
-
-  if (photoDeleteForm) {
-    photoDeleteForm.addEventListener('submit', function(e) {
-      e.preventDefault();
-      if (!confirm('¿Quitar la foto del ingreso?')) return;
-
-      fetch('/admin/candidatos/' + CANDIDATE_ID + '/foto/eliminar', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'X-Requested-With': 'XMLHttpRequest',
-          'Accept': 'application/json'
-        },
-        body: '_csrf=' + encodeURIComponent(csrfToken)
-      })
-      .then(function(res) { return res.json(); })
-      .then(function(data) {
-        if (data.ok) {
-          photoBox.classList.remove('gsb-photo--con-foto');
-          photoBox.innerHTML = '<div class="gsb-photo__placeholder" aria-hidden="true"><span class="gsb-photo__icon">＋</span><span class="gsb-photo__tx">Foto del ingreso</span></div>';
-          photoDeleteForm.style.display = 'none';
-          if (photoBadge) {
-            photoBadge.style.display = 'inline-block';
-            photoBadge.style.color = '#16a34a';
-            photoBadge.textContent = '✓ Foto eliminada';
-            setTimeout(function() { photoBadge.style.display = 'none'; }, 3000);
-          }
-        }
-      });
-    });
-  }
+  });
 });
 </script>
 

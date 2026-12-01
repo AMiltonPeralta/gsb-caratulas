@@ -39,7 +39,7 @@ async function getRemoteFileSha(filePath) {
  */
 export function exportSnapshot() {
   try {
-    const tables = ['users', 'candidates', 'signers', 'signature_requests', 'signatures', 'documents', 'audit_log'];
+    const tables = ['users', 'app_settings', 'candidates', 'signers', 'signature_requests', 'signatures', 'review_observations', 'documents', 'audit_log'];
     const snapshot = {
       version: 2,
       exported_at: nowIso(),
@@ -75,15 +75,17 @@ export function importSnapshot(snapshot) {
 
   const tablesData = snapshot.tables || {
     users: snapshot.users,
+    app_settings: snapshot.app_settings,
     candidates: snapshot.candidates,
     signers: snapshot.signers,
     signature_requests: snapshot.signature_requests,
     signatures: snapshot.signatures,
+    review_observations: snapshot.review_observations,
     documents: snapshot.documents,
     audit_log: snapshot.audit_log
   };
 
-  const importOrder = ['users', 'candidates', 'signers', 'signature_requests', 'signatures', 'documents', 'audit_log'];
+  const importOrder = ['users', 'app_settings', 'candidates', 'signers', 'signature_requests', 'signatures', 'review_observations', 'documents', 'audit_log'];
 
   q.exec('PRAGMA foreign_keys = OFF');
   q.exec('BEGIN TRANSACTION');

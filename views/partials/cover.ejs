@@ -20,11 +20,13 @@
     ['CCT', gsb.cct],
     ['Horas extra', gsb.overtime, 'choice'],
     ['Tarjeta corporativa', gsb.corporate_card, 'choice'],
-    ['Sueldo bruto', gsb.gross_salary ? formatMoney(gsb.gross_salary) : ''],
-    ['Sueldo neto', gsb.net_salary ? formatMoney(gsb.net_salary) : ''],
-    ['Valor agregado', gsb.value_added ? `${gsb.value_added} %` : '', 'accent'],
+    ['Sueldo bruto', gsb.is_pasante ? 'No aplica' : (gsb.gross_salary ? formatMoney(gsb.gross_salary) : '')],
+    [gsb.is_pasante ? 'Asignación estímulo neta' : 'Sueldo neto', gsb.net_salary ? formatMoney(gsb.net_salary) : ''],
   ];
-  const groups = (signatureGroups && signatureGroups.groups) || [];
+  const rawGroups = (signatureGroups && signatureGroups.groups) || [];
+  const groups = rawGroups
+    .map(g => ({ ...g, blocks: (g.blocks || []).filter(b => Boolean(b.request)) }))
+    .filter(g => g.blocks.length > 0);
   const extras = (signatureGroups && signatureGroups.extras) || [];
 %>
 <article class="gsb-cover" aria-label="Carátula de Ingreso de Grúas San Blas">
@@ -128,6 +130,10 @@
             </div>
           <% }) %>
         </div>
+        <div class="gsb-field gsb-field--va" style="margin-top:10px">
+          <div class="gsb-field__label">Valor Agregado Esperado · Proyección Inicial (no rentabilidad generada)</div>
+          <div class="gsb-field__value<%= (gsb.va_display || gsb.value_added) ? '' : ' gsb-field__value--empty' %>" style="font-weight:700;color:var(--gsb-red, #c8102e)"><%= gsb.va_display || gsb.value_added || '—' %></div>
+        </div>
         <div class="gsb-field gsb-field--obs">
           <div class="gsb-field__label">Observaciones</div>
           <div class="gsb-field__value<%= gsb.observations ? '' : ' gsb-field__value--empty' %>"><%= gsb.observations || '—' %></div>
@@ -139,6 +145,10 @@
       <div class="gsb-sec__title"><span class="gsb-num">4</span> Aprobaciones y firmas</div>
       <div class="gsb-sec__body">
         <p class="gsb-nota">Cada aprobador firma electrónicamente en su bloque, con el dedo (celular) o el mouse. La fecha, la hora y el código SHA-256 quedan registrados en la constancia de auditoría.</p>
+
+        <% if (groups.length === 0 && extras.length === 0) { %>
+          <p class="gsb-nota" style="font-style:italic">Pendiente de asignación de firmantes por Selección &amp; Desarrollo.</p>
+        <% } %>
 
         <% groups.forEach(function (group) { %>
           <div class="gsb-firmas-grupo">

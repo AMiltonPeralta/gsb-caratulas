@@ -10,6 +10,7 @@
     <nav class="nav" aria-label="Principal">
       <a href="/admin" <%= typeof active !== 'undefined' && active === 'panel' ? 'aria-current="page"' : '' %>>Panel</a>
       <a href="/admin/candidatos/nuevo" <%= typeof active !== 'undefined' && active === 'nuevo' ? 'aria-current="page"' : '' %>>+ Nuevo candidato</a>
+      <a href="/admin/parametros" <%= typeof active !== 'undefined' && active === 'parametros' ? 'aria-current="page"' : '' %>>Parámetros</a>
       <a href="/admin/auditoria" <%= typeof active !== 'undefined' && active === 'auditoria' ? 'aria-current="page"' : '' %>>Auditoría</a>
       <a href="/admin/seguridad" <%= typeof active !== 'undefined' && active === 'seguridad' ? 'aria-current="page"' : '' %>>Seguridad</a>
     </nav>

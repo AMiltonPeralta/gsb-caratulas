@@ -4,6 +4,8 @@
  * que los tres lugares muestren exactamente el mismo documento.
  */
 
+import { computeValueAdded, parseSelectedBy } from './catalogs.js';
+
 export const GSB_COMPANY = 'GRÚAS SAN BLAS';
 export const GSB_COMPANY_SUB = 'Selección & Desarrollo · Onboarding Digital';
 export const GSB_DOC_TITLE = 'Carátula de Ingreso';
@@ -19,7 +21,7 @@ export const GSB_SOURCES = [
   'Consultora',
   'Formulario QR',
   'Sucursal',
-  'Pasantía',
+  'Institutos Educativos',
   'Cesión',
 ];
 
@@ -114,9 +116,12 @@ export function parseSources(value) {
     }
   }
   if (!Array.isArray(raw)) return [];
-  return raw
-    .map((item) => String(item ?? '').trim())
-    .filter((item) => GSB_SOURCES.includes(item));
+  const mapped = raw.map((item) => {
+    const s = String(item ?? '').trim();
+    if (/^pasant[ií]a$|^pasante$/i.test(s)) return 'Institutos Educativos';
+    return s;
+  });
+  return [...new Set(mapped.filter((item) => GSB_SOURCES.includes(item)))];
 }
 
 export function sourcesOf(candidate) {
@@ -130,9 +135,12 @@ export function positionTypeLabel(value) {
   return '';
 }
 
+export function isPasanteRole(value) {
+  return normalizeRole(value) === 'pasante';
+}
+
 /**
- * Datos mínimos que pide la carátula original antes de generar el PDF.
- * El panel bloquea la creación de links de firma mientras falte alguno.
+ * Datos mínimos que pide la carátula antes de generar links de firma (incluye Valor Agregado Esperado en USD).
  */
 export function coverCompleteness(candidate) {
   if (!candidate) return { required: [], recommended: [], complete: false };
@@ -143,13 +151,22 @@ export function coverCompleteness(candidate) {
   if (!sourcesOf(candidate).length) required.push('Al menos una fuente de reclutamiento');
   if (!['nuevo', 'reemplazo'].includes(candidate.position_type)) required.push('Tipo de puesto (nuevo o reemplazo)');
 
+  const va = computeValueAdded(candidate.va_json);
+  const hasLegacyVa = Boolean(String(candidate.value_added ?? '').trim());
+  if (!va.valid && !hasLegacyVa) {
+    required.push('Valor Agregado Esperado en USD (modalidad, resultado esperado e importe)');
+  }
+
+  const func = String(candidate.job_function ?? candidate.position ?? '').trim();
+  const pasante = isPasanteRole(func);
+
   if (!String(candidate.age ?? '').trim()) recommended.push('Edad');
-  if (!String(candidate.job_function ?? candidate.position ?? '').trim()) recommended.push('Función');
+  if (!func) recommended.push('Función');
   if (!String(candidate.sector ?? '').trim()) recommended.push('Sector');
   if (!String(candidate.area ?? '').trim()) recommended.push('Área');
   if (!String(candidate.selected_by ?? '').trim()) recommended.push('Seleccionado por');
   if (!String(candidate.direct_leader ?? '').trim()) recommended.push('Líder / Tutor directo');
-  if (!String(candidate.gross_salary ?? candidate.salary ?? '').trim()) recommended.push('Sueldo bruto');
+  if (!pasante && !String(candidate.gross_salary ?? candidate.salary ?? '').trim()) recommended.push('Sueldo bruto');
 
   return { required, recommended, complete: required.length === 0 };
 }
@@ -169,14 +186,27 @@ function text(value) {
  */
 export function coverView(candidate) {
   const c = candidate ?? {};
+  const jobFunc = text(c.job_function || c.position);
+  const pasante = isPasanteRole(jobFunc);
+  const rawGross = text(c.gross_salary || c.salary);
+  const va = computeValueAdded(c.va_json);
+  const legacyVa = text(c.value_added);
+  const vaDisplay = va.valid
+    ? va.summary_text
+    : legacyVa
+      ? (legacyVa.toUpperCase().includes('USD') ? legacyVa : `${legacyVa} %`)
+      : '';
+
   return {
     full_name: text(c.full_name),
     age: text(c.age),
     branch: text(c.branch),
     selected_by: text(c.selected_by),
+    selected_by_list: parseSelectedBy(c.selected_by),
     technical_test: text(c.technical_test),
     cultural_fit: text(c.cultural_fit),
-    job_function: text(c.job_function || c.position),
+    job_function: jobFunc,
+    is_pasante: pasante,
     sector: text(c.sector),
     area: text(c.area),
     national_manager: text(c.national_manager),
@@ -192,9 +222,13 @@ export function coverView(candidate) {
     cct: text(c.cct),
     overtime: text(c.overtime),
     corporate_card: text(c.corporate_card),
-    gross_salary: text(c.gross_salary || c.salary),
+    gross_salary: pasante ? '' : rawGross,
+    gross_salary_display: pasante ? 'No aplica' : (rawGross ? formatMoney(rawGross) : ''),
     net_salary: text(c.net_salary),
-    value_added: text(c.value_added),
+    value_added: va.valid ? va.summary_text : legacyVa,
+    va,
+    va_display: vaDisplay,
+    academic_degree: text(c.academic_degree),
     observations: text(c.observations),
     summary: text(c.summary_text),
   };

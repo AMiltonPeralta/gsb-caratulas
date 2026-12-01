@@ -1,15 +1,99 @@
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { config } from './config.js';
 import { truncate } from './util.js';
 import { GSB_BRANCHES } from './gsb.js';
 
-/* ── Lectura del CV ────────────────────────────────────────────────────── */
+/* ── Lectura del CV (PDF y Word .docx) ─────────────────────────────────── */
+
+export function extractDocxTextFromBuffer(buf) {
+  try {
+    if (!Buffer.isBuffer(buf) || buf.length < 22 || buf[0] !== 0x50 || buf[1] !== 0x4b) return '';
+    // Recorrer entradas locales ZIP buscando word/document.xml
+    let offset = 0;
+    while (offset + 30 <= buf.length) {
+      const sig = buf.readUInt32LE(offset);
+      if (sig !== 0x04034b50) break;
+      const flags = buf.readUInt16LE(offset + 6);
+      const method = buf.readUInt16LE(offset + 8);
+      let compSize = buf.readUInt32LE(offset + 18);
+      const nameLen = buf.readUInt16LE(offset + 26);
+      const extraLen = buf.readUInt16LE(offset + 28);
+      const name = buf.slice(offset + 30, offset + 30 + nameLen).toString('utf8');
+      const dataStart = offset + 30 + nameLen + extraLen;
+
+      // Si usa data descriptor (bit 3), buscar en el Central Directory al final del ZIP
+      if ((flags & 0x08) !== 0 && compSize === 0) break;
+
+      if (name === 'word/document.xml' && dataStart + compSize <= buf.length) {
+        const slice = buf.slice(dataStart, dataStart + compSize);
+        const xmlBuf = method === 0 ? slice : method === 8 ? zlib.inflateRawSync(slice) : null;
+        if (xmlBuf) return xmlToPlainText(xmlBuf.toString('utf8'));
+      }
+      offset = dataStart + compSize;
+    }
+
+    // Fallback: leer Central Directory desde End of Central Directory (soporta data descriptors)
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i -= 1) {
+      if (buf.readUInt32LE(i) === 0x06054b50) {
+        const cdEntries = buf.readUInt16LE(i + 10);
+        let cdPos = buf.readUInt32LE(i + 16);
+        for (let e = 0; e < cdEntries && cdPos + 46 <= buf.length; e += 1) {
+          if (buf.readUInt32LE(cdPos) !== 0x02014b50) break;
+          const method = buf.readUInt16LE(cdPos + 10);
+          const compSize = buf.readUInt32LE(cdPos + 20);
+          const nameLen = buf.readUInt16LE(cdPos + 28);
+          const extraLen = buf.readUInt16LE(cdPos + 30);
+          const commentLen = buf.readUInt16LE(cdPos + 32);
+          const localOffset = buf.readUInt32LE(cdPos + 42);
+          const name = buf.slice(cdPos + 46, cdPos + 46 + nameLen).toString('utf8');
+          if (name === 'word/document.xml' && localOffset + 30 <= buf.length) {
+            const lNameLen = buf.readUInt16LE(localOffset + 26);
+            const lExtraLen = buf.readUInt16LE(localOffset + 28);
+            const start = localOffset + 30 + lNameLen + lExtraLen;
+            const slice = buf.slice(start, start + compSize);
+            const xmlBuf = method === 0 ? slice : method === 8 ? zlib.inflateRawSync(slice) : null;
+            if (xmlBuf) return xmlToPlainText(xmlBuf.toString('utf8'));
+          }
+          cdPos += 46 + nameLen + extraLen + commentLen;
+        }
+        break;
+      }
+    }
+    return '';
+  } catch (err) {
+    console.warn('[cv] error leyendo .docx:', err.message);
+    return '';
+  }
+}
+
+function xmlToPlainText(xml) {
+  return String(xml || '')
+    .replace(/<\/w:p>/g, '\n')
+    .replace(/<w:tab\s*\/>/g, ' ')
+    .replace(/<w:br[^>]*\/>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 20000);
+}
 
 export async function extractCvText(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return '';
   try {
+    const rawBuf = fs.readFileSync(filePath);
+    if (rawBuf.length >= 4 && rawBuf[0] === 0x50 && rawBuf[1] === 0x4b) {
+      return extractDocxTextFromBuffer(rawBuf);
+    }
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    const data = new Uint8Array(fs.readFileSync(filePath));
+    const data = new Uint8Array(rawBuf);
     const doc = await pdfjs.getDocument({ data, useSystemFonts: true, isEvalSupported: false }).promise;
     const pages = Math.min(doc.numPages, 8);
     const chunks = [];

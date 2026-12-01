@@ -8,9 +8,11 @@ import {
   GSB_DOC_SUB,
   GSB_DOC_TITLE,
   GSB_SOURCES,
+  coverView,
   formatMoney,
   matchSignatureBlocks,
 } from './gsb.js';
+import { extractDocxTextFromBuffer } from './ai.js';
 
 const A4 = [595.28, 841.89];
 const MARGIN = 28;
@@ -94,13 +96,13 @@ function shortHash(hash) {
 }
 
 class Layout {
-  constructor(pdf, font, bold) {
+  constructor(pdf, font, bold, createInitialPage = true) {
     this.pdf = pdf;
     this.font = font;
     this.bold = bold;
     this.page = null;
     this.y = 0;
-    this.newPage();
+    if (createInitialPage) this.newPage();
   }
 
   newPage() {
@@ -661,12 +663,18 @@ function drawSection2(layout, gsb) {
 }
 
 function drawSection3(layout, gsb) {
-  // Las observaciones pueden tener hasta 500 caracteres: el recuadro crece para mostrarlas completas.
+  const vaText = gsb.va_display || gsb.value_added || '—';
+  const vaLines = wrap(vaText, layout.bold, 7.0, CONTENT_W - 18 - 8).slice(0, 3);
+  const vaBoxH = Math.max(16, 6 + vaLines.length * 8.4);
+
   const obsAll = wrap(gsb.observations || '—', layout.font, 6.6, CONTENT_W - 18 - 6).slice(0, 8);
   const extraObs = Math.max(0, obsAll.length - 2) * 7.6;
-  section(layout, 3, 'Condiciones de contratación', 142 + extraObs, ({ page, x, y, w }) => {
+  const totalH = 146 + vaBoxH + 10 + extraObs;
+
+  section(layout, 3, 'Condiciones de contratación', totalH, ({ page, x, y, w }) => {
     const gap = 8;
     const colW = (w - gap * 2) / 3;
+    const grossDisplay = gsb.is_pasante ? 'No aplica' : (gsb.gross_salary ? formatMoney(gsb.gross_salary) : '');
     const fields = [
       ['Categoría convenio', gsb.agreement_category],
       ['Categoría Grúas San Blas', gsb.gsb_category],
@@ -674,9 +682,8 @@ function drawSection3(layout, gsb) {
       ['CCT', gsb.cct],
       ['Horas extra', gsb.overtime, 'choice'],
       ['Tarjeta corporativa', gsb.corporate_card, 'choice'],
-      ['Sueldo bruto ($)', gsb.gross_salary ? formatMoney(gsb.gross_salary) : ''],
-      ['Sueldo neto ($)', gsb.net_salary ? formatMoney(gsb.net_salary) : ''],
-      ['Valor agregado', gsb.value_added ? `${gsb.value_added} %` : ''],
+      ['Sueldo bruto ($)', grossDisplay],
+      [gsb.is_pasante ? 'Asignación estímulo neta ($)' : 'Sueldo neto ($)', gsb.net_salary ? formatMoney(gsb.net_salary) : ''],
     ];
     fields.forEach((field, index) => {
       const col = index % 3;
@@ -684,15 +691,43 @@ function drawSection3(layout, gsb) {
       const box = {
         x: x + col * (colW + gap),
         y: y - row * 22,
-        w: colW,
+        w: index === 7 ? colW * 2 + gap : colW,
         label: field[0],
         value: field[1],
       };
       if (field[2] === 'choice') drawChoice(page, box);
-      else drawField(page, { ...box, accent: index === 8 });
+      else drawField(page, box);
     });
 
-    const obsY = y - 3 * 22 - 2;
+    // Valor Agregado Esperado (Proyección Inicial en USD) en bloque ejecutivo completo
+    const vaY = y - 3 * 22;
+    page.drawText('VALOR AGREGADO ESPERADO · PROYECCIÓN INICIAL (NO RENTABILIDAD GENERADA)', {
+      x,
+      y: vaY,
+      size: 5.2,
+      font: page.bold,
+      color: RED,
+    });
+    page.drawRectangle({
+      x,
+      y: vaY - 4 - vaBoxH,
+      width: w,
+      height: vaBoxH,
+      color: RED_SOFT,
+      borderColor: LINE,
+      borderWidth: 0.7,
+    });
+    vaLines.forEach((line, idx) => {
+      page.drawText(line, {
+        x: x + 4,
+        y: vaY - 13 - idx * 8.4,
+        size: 7.0,
+        font: page.bold,
+        color: gsb.va_display || gsb.value_added ? RED : EMPTY,
+      });
+    });
+
+    const obsY = vaY - 4 - vaBoxH - 8;
     page.drawText('OBSERVACIONES', { x, y: obsY, size: 5.2, font: page.bold, color: MUTED });
     page.drawRectangle({
       x,
@@ -703,8 +738,7 @@ function drawSection3(layout, gsb) {
       borderColor: rgb(0.93, 0.93, 0.93),
       borderWidth: 0.4,
     });
-    const lines = obsAll;
-    lines.forEach((line, index) => {
+    obsAll.forEach((line, index) => {
       page.drawText(line, {
         x: x + 3,
         y: obsY - 11 - index * 7.6,
@@ -718,12 +752,14 @@ function drawSection3(layout, gsb) {
 
 function signatureLayout(requests) {
   const matched = matchSignatureBlocks(requests);
-  const renderGroups = matched.groups.map((group) => ({
-    label: group.label,
-    blocks: group.blocks,
-  }));
-  // Las firmas cuyo rol no coincide con los bloques fijos no se pierden: van
-  // en un bloque "Otras firmas" para que el PDF firmado siga siendo completo.
+  // E.12: Ocultar los bloques de firma "Sin asignar" para lograr una lectura ejecutiva limpia
+  const renderGroups = matched.groups
+    .map((group) => ({
+      label: group.label,
+      blocks: group.blocks.filter((b) => Boolean(b.request)),
+    }))
+    .filter((group) => group.blocks.length > 0);
+
   if (matched.extras.length) {
     renderGroups.push({
       label: 'Otras firmas',
@@ -739,6 +775,16 @@ function signatureLayout(requests) {
 
 async function drawSection4(layout, requests, images, highlightId) {
   const groups = signatureLayout(requests);
+  if (groups.length === 0) {
+    section(layout, 4, 'Aprobaciones y firmas', 52, ({ page, x, y }) => {
+      page.drawText(
+        'Pendiente de asignación de firmantes por Selección & Desarrollo.',
+        { x, y: y - 8, size: 6.8, font: page.font, color: MUTED },
+      );
+    });
+    return;
+  }
+
   const blockH = 74;
   const rowGap = 6;
   const groupTitleH = 16;
@@ -936,16 +982,32 @@ function drawInterviewReport(layout, candidate) {
   });
   layout.y = top - 32;
 
-  const fitDisplay = String(f.fitNA) === 'true' && !f.fitResult ? 'N/A' : (f.fitResult || (String(f.fitNA) === 'true' ? 'N/A' : '—'));
-  const testDisplay = String(f.testNA) === 'true' ? 'N/A' : (f.testResult && String(f.testResult) !== '0' ? `${f.testResult}/100` : (f.testResult === '0' ? '0/100' : '—'));
+  const fitDisplay = String(f.fitNA) === 'true' && !f.fitResult ? 'N/A' : (f.fitResult || candidate.cultural_fit || (String(f.fitNA) === 'true' ? 'N/A' : '—'));
+  const rawTestVal = f.testResult && String(f.testResult) !== '0' ? String(f.testResult) : (candidate.technical_test && candidate.technical_test !== 'N/A' ? candidate.technical_test : '');
+  const testDisplay = String(f.testNA) === 'true' ? 'N/A' : (rawTestVal ? (rawTestVal.includes('%') || rawTestVal.includes('/') ? rawTestVal : `${rawTestVal}%`) : '—');
+  const funcVal = (f.function && f.function !== 'Otra / Especificar') ? f.function : (candidate.job_function || candidate.position || '—');
+  const careerVal = [f.career || f.educationDetail || candidate.academic_degree, f.education].filter(Boolean).join(' · ') || '—';
+
+  const childrenVal = f.childrenHas === 'SI'
+    ? `SI${f.childrenDetail ? ` (${f.childrenDetail})` : ''}`
+    : (f.childrenHas || f.children || '');
 
   // Cabecera de datos
   const idRows = [
-    [['Candidato', f.name || candidate.full_name], ['Empresa', f.company || 'Grúas San Blas'], ['Función', f.function || candidate.job_function || '—']],
-    [['Sucursal', f.branch || candidate.branch || '—'], ['Sector / Área', `${f.sector || '—'} · ${f.area || '—'}`], ['Fecha/Hora', `${f.date || '—'} ${f.time || ''}`]],
-    [['Entrevistador', f.interviewer || '—'], ['Fuente', f.source || '—'], ['Educación', `${f.education || '—'} ${f.educationDetail || ''}`]],
+    [['Candidato', f.name || candidate.full_name], ['Empresa', f.company || 'Grúas San Blas'], ['Función', funcVal]],
+    [['Sucursal', f.branch || candidate.branch || '—'], ['Sector / Área', `${f.sector || candidate.sector || '—'} · ${f.area || candidate.area || '—'}`], ['Fecha/Hora', `${f.date || '—'} ${f.time || ''}`]],
+    [['Entrevistador', f.interviewer || '—'], ['Fuente', (/^pasant[ií]a$|^pasante$/i.test(f.source || '') ? 'Institutos Educativos' : f.source) || '—'], ['Formación académica', careerVal]],
     [['Transporte / Traslado', `${f.transport || '—'} (${f.commute || '—'})`], ['Pretensión / Disp.', `${f.salary || '—'} · ${f.availability || '—'}`], ['Fit Cultural / Técnica', `${fitDisplay} · ${testDisplay}`]],
   ];
+
+  const personalItems = [
+    ['Edad', f.age || candidate.age],
+    ['Hijos', childrenVal],
+    ['Contexto familiar', f.family],
+  ].filter((x) => x[1] && String(x[1]).trim());
+  if (personalItems.length) {
+    idRows.push(personalItems);
+  }
 
   const colW = (CONTENT_W - 16) / 3;
   for (const row of idRows) {
@@ -962,16 +1024,15 @@ function drawInterviewReport(layout, candidate) {
     layout.y -= 24;
   }
 
-  // Ajuste técnico, excluyentes y aclaraciones
+  // Perfil general y ajuste técnico (Observación 21: results eliminado; Observación 23: Perfil general)
   layout.ensure(24);
   layout.y -= 4;
-  layout.page.drawText('AJUSTE TÉCNICO Y RESULTADOS', { x: MARGIN, y: layout.y, size: 7.4, font: bold, color: RED });
+  layout.page.drawText('PERFIL GENERAL Y AJUSTE TÉCNICO', { x: MARGIN, y: layout.y, size: 7.4, font: bold, color: RED });
   layout.y -= 11;
 
   const techItems = [
-    ['Requisitos excluyentes', f.requirements],
+    ['Perfil general', f.requirements],
     ['Conocimientos técnicos', f.technical],
-    ['Resultados / aporte', f.results],
     ['Aclaraciones', f.clarifications],
   ].filter((i) => i[1] && String(i[1]).trim());
 
@@ -1070,7 +1131,7 @@ function drawInterviewReport(layout, candidate) {
     bold,
     7.4,
     CONTENT_W - 16,
-  ).slice(0, 10);
+  );
   const resBoxH = 10 + conclusionLines.length * 10;
   layout.ensure(resBoxH + 8);
   layout.y -= 4;
@@ -1113,6 +1174,45 @@ function attachCv(pdf, candidate, width, height) {
   return null;
 }
 
+function drawDocxCvPages(layout, candidate, cvBytes) {
+  const text = extractDocxTextFromBuffer(cvBytes);
+  if (!text) return;
+  layout.newPage();
+  layout.runningHeader();
+  const drawHeaderBar = (label) => {
+    const top = layout.y;
+    layout.page.drawRectangle({ x: MARGIN, y: top - 20, width: CONTENT_W, height: 20, color: RED });
+    layout.page.drawText(sanitize(label), { x: MARGIN + 10, y: top - 13.4, size: 8.3, font: layout.bold, color: WHITE });
+    layout.y = top - 34;
+  };
+  drawHeaderBar(`CURRÍCULUM VITAE (WORD) · ${candidate.cv_original_name || 'CV.docx'}`);
+
+  const paragraphs = text.split(/\r?\n/);
+  for (const rawLine of paragraphs) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      layout.y -= 5;
+      continue;
+    }
+    const wrapped = wrap(trimmed, layout.font, 8.2, CONTENT_W - 12);
+    for (const ln of wrapped) {
+      if (layout.y < MARGIN + 26) {
+        layout.newPage();
+        layout.runningHeader();
+        drawHeaderBar('CURRÍCULUM VITAE (CONTINUACIÓN)');
+      }
+      layout.page.drawText(ln, {
+        x: MARGIN + 6,
+        y: layout.y,
+        size: 8.2,
+        font: layout.font,
+        color: INK,
+      });
+      layout.y -= 11;
+    }
+  }
+}
+
 export async function buildCaratulaPdf({ candidate, requests, template = config.coverTemplate }) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -1124,43 +1224,7 @@ export async function buildCaratulaPdf({ candidate, requests, template = config.
   pdf.setProducer('Firma de carátulas · Grúas San Blas');
   pdf.setCreationDate(new Date());
 
-  const gsb = {
-    full_name: candidate.full_name || '',
-    age: candidate.age || '',
-    branch: candidate.branch || '',
-    selected_by: candidate.selected_by || '',
-    technical_test: candidate.technical_test || '',
-    cultural_fit: candidate.cultural_fit || '',
-    job_function: candidate.job_function || candidate.position || '',
-    sector: candidate.sector || '',
-    area: candidate.area || '',
-    national_manager: candidate.national_manager || '',
-    branch_manager: candidate.branch_manager || '',
-    direct_leader: candidate.direct_leader || '',
-    sources: (() => {
-      try {
-        const raw = JSON.parse(candidate.recruitment_sources || '[]');
-        return Array.isArray(raw) ? raw : [];
-      } catch {
-        return String(candidate.recruitment_sources || '')
-          .split(',')
-          .map((item) => item.trim())
-          .filter(Boolean);
-      }
-    })(),
-    position_type: candidate.position_type || '',
-    replaces_name: candidate.replaces_name || '',
-    agreement_category: candidate.agreement_category || '',
-    gsb_category: candidate.gsb_category || '',
-    schedule: candidate.schedule || '',
-    cct: candidate.cct || '',
-    overtime: candidate.overtime || '',
-    corporate_card: candidate.corporate_card || '',
-    gross_salary: candidate.gross_salary || candidate.salary || '',
-    net_salary: candidate.net_salary || '',
-    value_added: candidate.value_added || '',
-    observations: candidate.observations || '',
-  };
+  const gsb = coverView(candidate);
 
   const layout = new Layout(pdf, font, bold);
   layout.candidateId = candidate.id;
@@ -1177,7 +1241,7 @@ export async function buildCaratulaPdf({ candidate, requests, template = config.
   drawLegal(layout, template);
 
   // 1. CARÁTULA (Página 1 ya dibujada arriba)
-  // 2. CV ENTERO (tal cual como se sube)
+  // 2. CV ENTERO (PDF, Imagen o Word .docx)
   let cvBytes = null;
   let cvExt = (candidate.cv_file_path || candidate.cv_original_name || '').toLowerCase().split('.').pop();
   if (candidate.cv_file_data) {
@@ -1186,6 +1250,7 @@ export async function buildCaratulaPdf({ candidate, requests, template = config.
       if (candidate.cv_mime === 'application/pdf') cvExt = 'pdf';
       else if (candidate.cv_mime === 'image/png') cvExt = 'png';
       else if (candidate.cv_mime === 'image/jpeg') cvExt = 'jpg';
+      else if (candidate.cv_mime && candidate.cv_mime.includes('wordprocessingml')) cvExt = 'docx';
     } catch {}
   } else if (candidate.cv_file_path && fs.existsSync(candidate.cv_file_path)) {
     try {
@@ -1209,6 +1274,8 @@ export async function buildCaratulaPdf({ candidate, requests, template = config.
           width: img.width * scale,
           height: img.height * scale,
         });
+      } else if (cvExt === 'docx') {
+        drawDocxCvPages(layout, candidate, cvBytes);
       }
     } catch (err) {
       console.warn('[pdf] no se pudo adjuntar el CV:', err.message);
@@ -1218,10 +1285,45 @@ export async function buildCaratulaPdf({ candidate, requests, template = config.
   // 3. INFORME DE ENTREVISTA (Modelo de talento GSB)
   drawInterviewReport(layout, candidate);
 
-  // 4. ANEXO RESUMEN
-  drawAnexo(layout, candidate, template);
+  // 4. ANEXO RESUMEN (E.12: solo se renderiza si summary_text tiene contenido real)
+  if (String(candidate.summary_text || '').trim()) {
+    drawAnexo(layout, candidate, template);
+  }
 
   // Numeración general.
+  const total = pdf.getPageCount();
+  pdf.getPages().forEach((page, index) => {
+    page.drawText(`Página ${index + 1} de ${total}`, {
+      x: A4[0] - MARGIN - 58,
+      y: 13,
+      size: 5.4,
+      font,
+      color: MUTED,
+    });
+  });
+
+  return pdf.save();
+}
+
+export async function buildInterviewReportPdf({ candidate, template = config.coverTemplate }) {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+
+  pdf.setTitle(`INFORME DE ENTREVISTA — ${candidate.full_name}`);
+  pdf.setAuthor(template.company || config.companyName);
+  pdf.setSubject(`Informe de Entrevista · Modelo de Talento GSB — ${candidate.full_name}`);
+  pdf.setProducer('Firma de carátulas · Grúas San Blas');
+  pdf.setCreationDate(new Date());
+
+  const layout = new Layout(pdf, font, bold, false);
+  layout.candidateId = candidate.id;
+  const candidateForReport = candidate.interview_report_json
+    ? candidate
+    : { ...candidate, interview_report_json: JSON.stringify({ fields: {}, competencies: {} }) };
+
+  drawInterviewReport(layout, candidateForReport);
+
   const total = pdf.getPageCount();
   pdf.getPages().forEach((page, index) => {
     page.drawText(`Página ${index + 1} de ${total}`, {

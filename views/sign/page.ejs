@@ -83,10 +83,36 @@
           <span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#C8102E;color:#fff;font-size:12px;font-weight:700">✓</span>
           <strong style="font-size:13.5px;color:var(--ink);letter-spacing:0.3px;text-transform:uppercase">Circuito de Aprobaciones GSB</strong>
         </div>
-        <span class="pill <%= signedList.length > 0 ? 'pill--signed' : 'pill--plain' %>" style="font-weight:600;font-size:11.5px">
-          <%= signedList.length %> de <%= requests.length %> firmas registradas
+        <span class="pill <%= candidate.review_status === 'open' ? 'pill--expired' : (signedList.length === requests.length ? 'pill--signed' : (signedList.length > 0 ? 'pill--sent' : 'pill--plain')) %>" style="font-weight:600;font-size:11.5px">
+          <% if (candidate.review_status === 'open') { %>
+            En revisión · Con observaciones pendientes
+          <% } else if (signedList.length === requests.length) { %>
+            Circuito completo · <%= signedList.length %>/<%= requests.length %> firmas
+          <% } else { %>
+            <%= signedList.length %> de <%= requests.length %> firmas registradas
+          <% } %>
         </span>
       </div>
+
+      <% if (typeof observations !== 'undefined' && observations.length > 0) { %>
+        <div style="margin-bottom:12px;padding:10px 12px;border-radius:8px;background:<%= candidate.review_status === 'open' ? '#fffbeb' : '#f8fafc' %>;border:1px solid <%= candidate.review_status === 'open' ? '#fcd34d' : '#e2e8f0' %>">
+          <div style="font-size:11.5px;font-weight:800;color:<%= candidate.review_status === 'open' ? '#92400e' : '#334155' %>;text-transform:uppercase;margin-bottom:6px">
+            <%= candidate.review_status === 'open' ? '⚠️ Devuelta con observaciones para revisión antes de aprobar' : '✓ Historial de observaciones corregidas' %>
+          </div>
+          <% observations.forEach(function(obs) { %>
+            <div style="font-size:12px;color:#1e293b;margin-top:4px;padding-top:4px;border-top:1px dashed rgba(148,163,184,0.35)">
+              <b><%= obs.author_name %><%= obs.author_role ? ` (${obs.author_role})` : '' %></b>
+              <span style="font-size:11px;color:#64748b">· <%= formatDateTime(obs.created_at) %></span>
+              <% if (obs.status === 'resolved') { %>
+                <span class="pill pill--signed" style="font-size:9.5px;padding:1px 6px;margin-left:4px">Corregida</span>
+              <% } else { %>
+                <span class="pill pill--expired" style="font-size:9.5px;padding:1px 6px;margin-left:4px">Pendiente</span>
+              <% } %>
+              <div style="margin-top:2px">"<%= obs.observation %>"</div>
+            </div>
+          <% }) %>
+        </div>
+      <% } %>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:10px">
         <% requests.forEach(function (r) { %>
@@ -164,35 +190,41 @@
     <% if (interviewData && interviewData.fields) { %>
       <% const f = interviewData.fields; const comps = interviewData.comps || {}; %>
       <div class="summary-card" style="padding:18px">
-        <div style="border-bottom:2px solid #C8102E;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-start">
+        <div style="border-bottom:2px solid #C8102E;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
           <div>
             <h2 style="font-size:16px;color:#C8102E;margin:0 0 4px">INFORME DE ENTREVISTA · MODELO DE TALENTO GSB</h2>
             <div class="muted tiny">Evaluación por competencias · Selección &amp; Desarrollo</div>
           </div>
-          <div style="text-align:right" class="tiny">
-            <b><%= f.company || 'Grúas San Blas' %></b><br>
-            <%= f.date || '' %> <%= f.time || '' %>
+          <div style="text-align:right;display:flex;align-items:center;gap:10px" class="tiny">
+            <div>
+              <b><%= f.company || 'Grúas San Blas' %></b><br>
+              <%= f.date || '' %> <%= f.time || '' %>
+            </div>
+            <a class="btn btn--soft btn--sm" href="/f/<%= token %>/informe-entrevista.pdf?download=1">Descargar Informe PDF</a>
           </div>
         </div>
 
         <div class="facts" style="margin-bottom:14px">
           <div class="fact"><div class="fact__label">Candidato</div><div class="fact__value"><%= f.name || candidate.full_name %></div></div>
-          <div class="fact"><div class="fact__label">Vacante / Función</div><div class="fact__value"><%= f.function || '—' %></div></div>
-          <div class="fact"><div class="fact__label">Sucursal</div><div class="fact__value"><%= f.branch || '—' %></div></div>
-          <div class="fact"><div class="fact__label">Sector / Área</div><div class="fact__value"><%= f.sector || '—' %> · <%= f.area || '—' %></div></div>
+          <div class="fact"><div class="fact__label">Vacante / Función</div><div class="fact__value"><%= (f.function && f.function !== 'Otra / Especificar') ? f.function : (gsb.job_function || '—') %></div></div>
+          <div class="fact"><div class="fact__label">Sucursal</div><div class="fact__value"><%= f.branch || gsb.branch || '—' %></div></div>
+          <div class="fact"><div class="fact__label">Sector / Área</div><div class="fact__value"><%= f.sector || gsb.sector || '—' %> · <%= f.area || gsb.area || '—' %></div></div>
           <div class="fact"><div class="fact__label">Entrevistador/es</div><div class="fact__value"><%= f.interviewer || '—' %></div></div>
-          <div class="fact"><div class="fact__label">Reclutamiento</div><div class="fact__value"><%= f.source || '—' %></div></div>
-          <div class="fact"><div class="fact__label">Educación</div><div class="fact__value"><%= f.education || '—' %> <%= f.educationDetail ? `(${f.educationDetail})` : '' %></div></div>
+          <div class="fact"><div class="fact__label">Reclutamiento</div><div class="fact__value"><%= (/^pasant[ií]a$/i.test(f.source || '') ? 'Institutos Educativos' : f.source) || (gsb.sources && gsb.sources[0]) || '—' %></div></div>
+          <div class="fact"><div class="fact__label">Formación académica</div><div class="fact__value"><%= [f.career || candidate.academic_degree, f.education].filter(Boolean).join(' · ') || '—' %></div></div>
           <div class="fact"><div class="fact__label">Transporte / Traslado</div><div class="fact__value"><%= f.transport || '—' %> · <%= f.commute || '—' %></div></div>
           <div class="fact"><div class="fact__label">Pretensión / Disp.</div><div class="fact__value"><%= f.salary || '—' %> · <%= f.availability || '—' %></div></div>
+          <% const childStr = f.childrenHas === 'SI' ? ('SI' + (f.childrenDetail ? ` (${f.childrenDetail})` : '')) : (f.childrenHas || f.children || ''); %>
+          <% if (childStr) { %>
+            <div class="fact"><div class="fact__label">Hijos</div><div class="fact__value"><%= childStr %></div></div>
+          <% } %>
         </div>
 
         <div style="margin-bottom:14px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px">
-          <h3 style="font-size:12px;color:#C8102E;text-transform:uppercase;margin:0 0 8px">Ajuste técnico y resultados</h3>
-          <p style="margin:4px 0;font-size:12px"><b>Requisitos excluyentes:</b> <%= f.requirements || '—' %></p>
+          <h3 style="font-size:12px;color:#C8102E;text-transform:uppercase;margin:0 0 8px">Perfil general y ajuste técnico</h3>
+          <p style="margin:4px 0;font-size:12px"><b>Perfil general:</b> <%= f.requirements || '—' %></p>
           <p style="margin:4px 0;font-size:12px"><b>Conocimientos técnicos:</b> <%= f.technical || '—' %></p>
-          <p style="margin:4px 0;font-size:12px"><b>Fit Cultural:</b> <%= f.fitNA === 'true' ? 'N/A' : (f.fitResult || 'Pendiente') %> &nbsp;·&nbsp; <b>Prueba técnica:</b> <%= f.testNA === 'true' ? 'N/A' : (f.testResult ? `${f.testResult}/100` : 'Pendiente') %></p>
-          <% if (f.results) { %><p style="margin:4px 0;font-size:12px"><b>Resultados / Aporte:</b> <%= f.results %></p><% } %>
+          <p style="margin:4px 0;font-size:12px"><b>Fit Cultural:</b> <%= f.fitNA === 'true' ? 'N/A' : (f.fitResult || gsb.cultural_fit || 'Pendiente') %> &nbsp;·&nbsp; <b>Prueba técnica:</b> <%= f.testNA === 'true' ? 'N/A' : (f.testResult ? `${String(f.testResult).replace('%','')}%` : (gsb.technical_test || 'Pendiente')) %></p>
           <% if (f.clarifications) { %><p style="margin:4px 0;font-size:12px"><b>Aclaraciones:</b> <%= f.clarifications %></p><% } %>
         </div>
 
@@ -274,15 +306,29 @@
 
   <section class="panel" id="panel-cv" role="tabpanel" aria-labelledby="tab-cv" hidden>
     <% if (candidate.cv_file_path || candidate.cv_file_data) { %>
+      <% const isDocxCv = Boolean((candidate.cv_mime && candidate.cv_mime.includes('wordprocessingml')) || (candidate.cv_original_name || '').toLowerCase().endsWith('.docx')); %>
       <div class="cv-toolbar">
         <span class="cv-toolbar__name"><%= candidate.cv_original_name || 'CV del candidato' %></span>
         <div class="cv-toolbar__actions">
-          <a class="btn btn--ghost btn--sm" href="/f/<%= token %>/cv" target="_blank" rel="noopener">Abrir</a>
-          <a class="btn btn--soft btn--sm" href="/f/<%= token %>/cv" download>Descargar</a>
+          <% if (!isDocxCv) { %>
+            <a class="btn btn--ghost btn--sm" href="/f/<%= token %>/cv" target="_blank" rel="noopener">Abrir</a>
+          <% } %>
+          <a class="btn btn--soft btn--sm" href="/f/<%= token %>/cv" download>Descargar original</a>
         </div>
       </div>
-      <iframe class="cv-frame" src="/f/<%= token %>/cv#view=FitH" title="CV de <%= candidate.full_name %>"></iframe>
-      <p class="sign-hint">Si el CV no se ve en el visor, tocá “Abrir” para verlo en pantalla completa.</p>
+      <% if (isDocxCv) { %>
+        <div class="summary-card" style="padding:20px;text-align:center">
+          <p style="margin:0 0 10px;font-weight:600">El CV original fue adjuntado en formato Word (<code>.docx</code>).</p>
+          <p class="muted" style="margin:0 0 14px;font-size:13px">Podés descargar el archivo Word original o ver su contenido integrado directamente dentro del PDF de la Carátula.</p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+            <a class="btn btn--sm" href="/f/<%= token %>/cv" download>Descargar CV Word (.docx)</a>
+            <a class="btn btn--ghost btn--sm" href="/f/<%= token %>/caratula.pdf" target="_blank" rel="noopener">Ver en PDF completo</a>
+          </div>
+        </div>
+      <% } else { %>
+        <iframe class="cv-frame" src="/f/<%= token %>/cv#view=FitH" title="CV de <%= candidate.full_name %>"></iframe>
+        <p class="sign-hint">Si el CV no se ve en el visor, tocá “Abrir” para verlo en pantalla completa.</p>
+      <% } %>
     <% } else { %>
       <div class="cv-empty">El CV no está adjunto en este expediente.</div>
     <% } %>
@@ -318,10 +364,15 @@
   <div class="sign-bar">
     <div class="sign-bar__inner">
       <div class="sign-bar__text">
-        <strong>Todo listo para firmar</strong>
-        Revisá el resumen y el CV. La firma queda sellada con fecha, hora y código de verificación.
+        <strong>Todo listo para revisar o firmar</strong>
+        Podés aprobar con firma digital o devolver la carátula con observaciones para su corrección.
       </div>
-      <button class="btn" type="button" id="open-sign">Firmar carátula</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <% if (typeof canObserve === 'undefined' || canObserve) { %>
+          <button class="btn btn--ghost" type="button" id="open-observe" style="background:#fff;border:1px solid #cbd5e1;color:#0f172a;font-weight:600">Devolver con observaciones</button>
+        <% } %>
+        <button class="btn" type="button" id="open-sign">Firmar carátula</button>
+      </div>
     </div>
   </div>
 
@@ -423,11 +474,49 @@
   </div>
 <% } %>
 
+<% if (!signed && !rejected && (typeof canObserve === 'undefined' || canObserve)) { %>
+  <div class="modal" id="observe-modal" role="dialog" aria-modal="true" aria-labelledby="observe-title" hidden>
+    <div class="modal__backdrop" data-close-observe></div>
+    <div class="modal__sheet">
+      <div class="modal__handle" aria-hidden="true"></div>
+
+      <div id="observe-form-view">
+        <div class="modal__head">
+          <div>
+            <h2 id="observe-title">Devolver carátula con observaciones</h2>
+            <p>Solicitá una corrección o aclaración a Selección &amp; Desarrollo antes de estampar tu firma. Tu link seguirá activo para que puedas aprobarla una vez corregida.</p>
+          </div>
+          <button class="modal__close" type="button" data-close-observe aria-label="Cerrar">×</button>
+        </div>
+
+        <div class="field">
+          <label for="observe-reason">Observaciones / correcciones solicitadas *</label>
+          <textarea class="textarea" id="observe-reason" rows="4" maxlength="800" placeholder="Ej.: Revisar categoría de convenio o ajustar detalle de horario / valor agregado."></textarea>
+        </div>
+
+        <p class="modal__error" id="observe-error" role="alert"></p>
+
+        <div class="modal__actions">
+          <button class="btn btn--ghost" type="button" data-close-observe>Cancelar</button>
+          <button class="btn" type="button" id="confirm-observe">Enviar observaciones</button>
+        </div>
+      </div>
+
+      <div class="success" id="observe-success" hidden>
+        <div class="success__icon" aria-hidden="true">✓</div>
+        <h2>Observaciones enviadas</h2>
+        <p>Quedaron registradas en el expediente para que Selección &amp; Desarrollo revise y corrija la carátula antes de tu aprobación.</p>
+      </div>
+    </div>
+  </div>
+<% } %>
+
 <script nonce="<%= cspNonce %>">
   window.__SIGN__ = {
     token: <%- JSON.stringify(token) %>,
     signerName: <%- JSON.stringify(request.signer.name).replace(/</g, '\\u003c') %>,
     endpoint: <%- JSON.stringify(`/f/${token}/firmar`) %>,
+    observeEndpoint: <%- JSON.stringify(`/f/${token}/observar`) %>,
     rejectEndpoint: <%- JSON.stringify(`/f/${token}/rechazar`) %>,
     signed: <%- JSON.stringify(Boolean(signed)) %>,
     rejected: <%- JSON.stringify(Boolean(rejected)) %>

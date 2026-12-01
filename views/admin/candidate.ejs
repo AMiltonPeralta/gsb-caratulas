@@ -22,13 +22,15 @@
       <% if (ok === 'confirmacion-invalida') { %>Para eliminar el expediente hay que escribir el nombre completo tal como figura en la carátula. No se borró nada.<% } %>
       <% if (ok === 'firmado-no-eliminable') { %>Este expediente tiene firmas registradas y no se puede eliminar: la firma es evidencia del proceso.<% } %>
       <% if (ok === 'caratula') { %>La carátula GSB se guardó y el PDF se regeneró.<% } %>
-      <% if (ok === 'caratula-incompleta') { %>Antes de agregar firmantes completá los datos obligatorios de la carátula: postulante, sucursal, una fuente de reclutamiento y tipo de puesto.<% } %>
+      <% if (ok === 'caratula-incompleta') { %>Antes de agregar firmantes completá los datos obligatorios de la carátula: postulante, sucursal, fuente de reclutamiento, tipo de puesto y Valor Agregado Esperado en USD.<% } %>
       <% if (ok === 'rol-ocupado') { %>Ese rol ya tiene una firma o un link activo en esta carátula. Elegí otro rol o anulá el link existente.<% } %>
       <% if (ok === 'sin-nombre') { %>Escribí el nombre del firmante para generar el link.<% } %>
       <% if (ok === 'rechazado') { %>Este candidato fue rechazado por el Directorio: no se pueden generar ni reactivar links, ni editar la carátula.<% } %>
       <% if (ok === 'cv-subido') { %>CV adjuntado correctamente. Todos los datos que ya cargaste en la carátula y el informe se mantuvieron intactos.<% } %>
-      <% if (ok === 'cv-invalido') { %>El archivo del CV tiene que ser un PDF, JPG o PNG válido.<% } %>
+      <% if (ok === 'cv-invalido') { %>El archivo del CV tiene que ser un PDF, Word (.docx), JPG o PNG válido.<% } %>
       <% if (ok === 'informe') { %>Informe de entrevista y competencias guardados correctamente. Ya están incluidos en el PDF.<% } %>
+      <% if (ok === 'observaciones-resueltas') { %>Las observaciones quedaron marcadas como corregidas y el PDF fue actualizado.<% } %>
+      <% if (ok === 'seguimiento-va') { %>Seguimiento de Valor Agregado (30 / 60 / 90 días) guardado correctamente.<% } %>
     </div>
   <% } %>
   <% if (typeof aviso !== 'undefined' && aviso === 'revisar') { %>
@@ -54,12 +56,57 @@
         <a class="btn btn--soft btn--sm" href="/admin/candidatos/<%= candidate.id %>/informe-entrevista">Informe de entrevista</a>
       <% } %>
       <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>/pdf" target="_blank" rel="noopener">Ver PDF</a>
+      <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>/informe-entrevista.pdf?download=1">Informe PDF</a>
       <% if (requests.some(function (r) { return r.signature; })) { %>
         <a class="btn btn--sm" href="/admin/candidatos/<%= candidate.id %>/firmado.pdf" style="background:#16a34a;color:#fff;font-weight:600">Descargar PDF firmado</a>
+      <% } %>
+      <% if (candidate.review_status === 'open') { %>
+        <span class="pill pill--expired" style="align-self:center">Con observaciones</span>
       <% } %>
       <span class="pill pill--<%= status %>" style="align-self:center"><%= statusLabel %></span>
     </div>
   </header>
+
+  <% if (typeof observations !== 'undefined' && observations.length > 0) { %>
+    <section class="card" style="margin-top:18px;border:1.5px solid <%= candidate.review_status === 'open' ? '#f59e0b' : '#cbd5e1' %>;background:<%= candidate.review_status === 'open' ? '#fffbeb' : '#ffffff' %>">
+      <div class="card__head" style="border-bottom-color:<%= candidate.review_status === 'open' ? '#fde68a' : 'var(--border)' %>">
+        <div>
+          <h2 style="color:<%= candidate.review_status === 'open' ? '#92400e' : 'var(--ink)' %>">
+            <%= candidate.review_status === 'open' ? '⚠️ Carátula devuelta con observaciones para revisión' : 'Historial de observaciones del circuito' %>
+          </h2>
+          <p>Las observaciones permiten revisar y corregir la carátula antes de la aprobación final.</p>
+        </div>
+        <% if (candidate.review_status === 'open' && !isRejected) { %>
+          <div class="card__actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="btn btn--soft btn--sm" href="/admin/candidatos/<%= candidate.id %>/caratula">Editar carátula</a>
+            <form method="post" action="/admin/candidatos/<%= candidate.id %>/observaciones/resolver" style="margin:0">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button class="btn btn--sm" type="submit" style="background:#16a34a;color:#fff;font-weight:700">✓ Marcar observaciones corregidas</button>
+            </form>
+          </div>
+        <% } %>
+      </div>
+      <div class="card__body" style="display:grid;gap:8px">
+        <% observations.forEach(function (obs) { %>
+          <div style="padding:10px 12px;border-radius:8px;background:#fff;border:1px solid #e2e8f0">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+              <strong style="font-size:13px;color:var(--ink)"><%= obs.author_name %><%= obs.author_role ? ` · ${obs.author_role}` : '' %></strong>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="tiny muted"><%= formatDateTime(obs.created_at) %></span>
+                <span class="pill <%= obs.status === 'resolved' ? 'pill--signed' : 'pill--expired' %>" style="font-size:10.5px">
+                  <%= obs.status === 'resolved' ? 'Corregida' : 'Pendiente de revisión' %>
+                </span>
+              </div>
+            </div>
+            <div style="font-size:13px;color:#1e293b;margin-top:4px">"<%= obs.observation %>"</div>
+            <% if (obs.resolved_at) { %>
+              <div class="tiny muted" style="margin-top:4px">Marcada como corregida por <%= obs.resolved_by || 'Selección' %> el <%= formatDateTime(obs.resolved_at) %></div>
+            <% } %>
+          </div>
+        <% }) %>
+      </div>
+    </section>
+  <% } %>
 
   <% if (isRejected) { %>
     <div class="flash flash--warn" style="margin-top:18px">
@@ -111,7 +158,8 @@
               <div class="kv__row"><dt class="kv__label">Sucursal</dt><dd class="kv__value"><%= gsb.branch || '—' %></dd></div>
               <div class="kv__row"><dt class="kv__label">Fuentes</dt><dd class="kv__value"><%= gsb.sources.length ? gsb.sources.join(', ') : '—' %></dd></div>
               <div class="kv__row"><dt class="kv__label">Tipo de puesto</dt><dd class="kv__value"><%= gsb.position_type_label || '—' %></dd></div>
-              <div class="kv__row"><dt class="kv__label">Sueldo bruto</dt><dd class="kv__value"><%= gsb.gross_salary ? formatMoney(gsb.gross_salary) : '—' %></dd></div>
+              <div class="kv__row"><dt class="kv__label">Sueldo bruto</dt><dd class="kv__value"><%= gsb.is_pasante ? 'No aplica' : (gsb.gross_salary ? formatMoney(gsb.gross_salary) : '—') %></dd></div>
+              <div class="kv__row"><dt class="kv__label">Valor Agregado</dt><dd class="kv__value"><%= gsb.va_display || '—' %></dd></div>
             </dl>
           </div>
           <div class="summary-editor__bar" style="margin-top:14px">
@@ -154,11 +202,56 @@
         <div class="card__head">
           <div>
             <h2>Informe de entrevista · Modelo de Talento GSB</h2>
-            <p>Evaluación de competencias cardinales, específicas y de liderazgo diseñada por Yoha. Se anexa al PDF ejecutivo.</p>
+            <p>Evaluación de competencias cardinales, específicas y de liderazgo diseñada por Yoha. Se anexa al PDF ejecutivo y también se puede descargar por separado.</p>
           </div>
-          <div class="card__actions">
+          <div class="card__actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="btn btn--ghost btn--sm" href="/admin/candidatos/<%= candidate.id %>/informe-entrevista.pdf?download=1">Descargar Informe PDF</a>
             <a class="btn btn--sm" href="/admin/candidatos/<%= candidate.id %>/informe-entrevista">Completar / ver informe</a>
           </div>
+        </div>
+      </section>
+
+      <!-- Seguimiento Valor Agregado 30 / 60 / 90 días (Observación 14) -->
+      <section class="card">
+        <div class="card__head">
+          <div>
+            <h2>Seguimiento de Valor Agregado (30 / 60 / 90 días)</h2>
+            <p>Conserva la proyección inicial en USD de la carátula para compararla con los resultados reales post-ingreso.</p>
+          </div>
+          <div class="card__actions">
+            <span class="pill pill--plain"><%= gsb.va && gsb.va.computed_usd ? `Base: USD ${gsb.va.computed_usd}/mes` : 'Sin proyección USD' %></span>
+          </div>
+        </div>
+        <div class="card__body">
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12.5px">
+            <strong>Proyección inicial conservada:</strong>
+            <span><%= gsb.va_display || (typeof vaFollowup !== 'undefined' && vaFollowup.initial_summary_snapshot) || 'Completá el bloque Valor Agregado Esperado en la carátula.' %></span>
+          </div>
+          <% const vf = (typeof vaFollowup !== 'undefined' && vaFollowup) ? vaFollowup : {}; %>
+          <form method="post" action="/admin/candidatos/<%= candidate.id %>/va-seguimiento">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <div class="form-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));gap:10px">
+              <div class="field">
+                <label>30 días · USD/mes real</label>
+                <input class="input" name="d30_usd" value="<%= vf.d30_usd || '' %>" placeholder="Ej.: USD 750">
+                <input class="input" name="d30_note" value="<%= vf.d30_note || '' %>" placeholder="Evidencia / resultado real a 30 días" style="margin-top:6px;font-size:12px">
+              </div>
+              <div class="field">
+                <label>60 días · USD/mes real</label>
+                <input class="input" name="d60_usd" value="<%= vf.d60_usd || '' %>" placeholder="Ej.: USD 950">
+                <input class="input" name="d60_note" value="<%= vf.d60_note || '' %>" placeholder="Evidencia / resultado real a 60 días" style="margin-top:6px;font-size:12px">
+              </div>
+              <div class="field">
+                <label>90 días · USD/mes real</label>
+                <input class="input" name="d90_usd" value="<%= vf.d90_usd || '' %>" placeholder="Ej.: USD 1200">
+                <input class="input" name="d90_note" value="<%= vf.d90_note || '' %>" placeholder="Evidencia / resultado real a 90 días" style="margin-top:6px;font-size:12px">
+              </div>
+            </div>
+            <div class="summary-editor__bar" style="margin-top:10px">
+              <span class="hint"><% if (vf.updated_at) { %>Última actualización: <%= formatDateTime(vf.updated_at) %><% } else { %>Registrá el seguimiento real en cada hito para contrastar contra la proyección inicial.<% } %></span>
+              <button class="btn btn--soft btn--sm" type="submit" style="margin-left:auto">Guardar seguimiento 30/60/90</button>
+            </div>
+          </form>
         </div>
       </section>
 
@@ -344,7 +437,8 @@
             <div class="kv__row"><dt class="kv__label">Sucursal</dt><dd class="kv__value"><%= gsb.branch || '—' %></dd></div>
             <div class="kv__row"><dt class="kv__label">Tipo de puesto</dt><dd class="kv__value"><%= gsb.position_type_label || '—' %></dd></div>
             <div class="kv__row"><dt class="kv__label">Fuentes</dt><dd class="kv__value"><%= gsb.sources.length ? gsb.sources.join(', ') : '—' %></dd></div>
-            <div class="kv__row"><dt class="kv__label">Sueldo bruto</dt><dd class="kv__value"><%= gsb.gross_salary ? formatMoney(gsb.gross_salary) : '—' %></dd></div>
+            <div class="kv__row"><dt class="kv__label">Formación</dt><dd class="kv__value"><%= gsb.academic_degree || '—' %></dd></div>
+            <div class="kv__row"><dt class="kv__label">Sueldo bruto</dt><dd class="kv__value"><%= gsb.is_pasante ? 'No aplica' : (gsb.gross_salary ? formatMoney(gsb.gross_salary) : '—') %></dd></div>
           </dl>
 
           <p class="hint" style="margin-top:12px">El CV completa lo que puede; el resto se carga desde la carátula GSB.</p>
@@ -392,9 +486,9 @@
               <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">
                 <%= (candidate.cv_file_path || candidate.cv_file_data) ? 'Reemplazar archivo del CV' : 'Adjuntar archivo del CV' %>
               </div>
-              <p class="hint" style="margin:0 0 8px;font-size:11.5px">Sube el PDF del CV sin sobrescribir ni borrar ningún dato ya cargado.</p>
+              <p class="hint" style="margin:0 0 8px;font-size:11.5px">Sube el CV en PDF o Word (.docx) sin sobrescribir ni borrar ningún dato ya cargado.</p>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <input class="input" type="file" name="cv" accept="application/pdf,image/png,image/jpeg" required style="flex:1;min-width:180px;font-size:12px;padding:4px 6px">
+                <input class="input" type="file" name="cv" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg" required style="flex:1;min-width:180px;font-size:12px;padding:4px 6px">
                 <button class="btn btn--soft btn--sm" type="submit">Subir solo CV</button>
               </div>
             </form>
@@ -406,6 +500,14 @@
               <div class="doc__meta">Incluye todas las firmas registradas</div>
             </div>
             <a href="/admin/candidatos/<%= candidate.id %>/pdf" target="_blank" rel="noopener">Ver</a>
+          </div>
+          <div class="doc">
+            <span class="doc__icon">INF</span>
+            <div>
+              <div>Informe de Entrevista</div>
+              <div class="doc__meta">Modelo de Talento GSB (PDF independiente)</div>
+            </div>
+            <a href="/admin/candidatos/<%= candidate.id %>/informe-entrevista.pdf?download=1">Descargar</a>
           </div>
           <% if (requests.some(function (r) { return r.signature; })) { %>
             <div class="doc">

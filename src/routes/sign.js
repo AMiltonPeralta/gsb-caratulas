@@ -1,5 +1,6 @@
 import express from 'express';
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { q, audit } from '../db.js';
@@ -12,6 +13,7 @@ import {
 } from '../repo.js';
 import {
   renderCandidatePdf,
+  renderInterviewReportPdf,
   saveSignatureImage,
   signedPdfName,
   unsignedPdfName,
@@ -89,6 +91,13 @@ function baseData(req, request) {
         return null;
       }
     })(),
+    observations: (() => {
+      try {
+        return q.all('SELECT * FROM review_observations WHERE candidate_id = ? ORDER BY id DESC', candidate.id);
+      } catch {
+        return [];
+      }
+    })(),
     rejection: candidate.rejected_at
       ? {
           at: candidate.rejected_at,
@@ -97,6 +106,10 @@ function baseData(req, request) {
           reason: candidate.rejection_reason || '',
         }
       : null,
+    canObserve:
+      !request.signature &&
+      !candidate.rejected_at &&
+      !['expired', 'revoked'].includes(request.effective_status),
     canReject:
       !request.signature &&
       !candidate.rejected_at &&
@@ -383,6 +396,67 @@ router.post(
   },
 );
 
+/*
+ * E.13: Devolver carátula con observaciones para su revisión y corrección
+ * antes de aprobarla. No anula los links ni pierde firmas previas.
+ */
+router.post(
+  '/f/:token/observar',
+  sameOrigin,
+  rateLimit({ windowMs: 10 * 60 * 1000, max: 15, message: 'Demasiados intentos. Esperá unos minutos y volvé a probar.' }),
+  express.json({ limit: '16kb' }),
+  async (req, res, next) => {
+    try {
+      const request = getRequestByToken(String(req.params.token).slice(0, 120));
+      if (!request) return res.status(404).json({ error: 'Link inválido.' });
+
+      const candidate = getCandidate(request.candidate_id);
+      if (!candidate) return res.status(404).json({ error: 'El expediente no está disponible.' });
+      if (candidate.rejected_at) return res.status(409).json({ error: 'El candidato fue rechazado y el proceso está cerrado.' });
+      if (request.signature) {
+        return res.status(409).json({ error: 'Ya firmaste esta carátula.' });
+      }
+      if (['expired', 'revoked'].includes(request.effective_status)) {
+        return res.status(410).json({ error: 'Este link ya no está activo.' });
+      }
+
+      const observation = String(req.body?.observation ?? '').replace(/\u0000/g, '').trim().slice(0, 800);
+      if (observation.length < 5) {
+        return res.status(400).json({ error: 'Escribí la observación o corrección solicitada (al menos 5 caracteres).' });
+      }
+
+      const createdAt = nowIso();
+      const authorName = request.signer?.name || 'Aprobador';
+      const authorRole = request.signer?.role || '';
+
+      q.run(
+        `INSERT INTO review_observations (candidate_id, request_id, author_name, author_role, observation, status, created_at)
+         VALUES (?, ?, ?, ?, ?, 'open', ?)`,
+        candidate.id,
+        request.id,
+        authorName,
+        authorRole,
+        observation,
+        createdAt,
+      );
+      q.run("UPDATE candidates SET review_status = 'open', updated_at = ? WHERE id = ?", createdAt, candidate.id);
+
+      audit({
+        candidateId: candidate.id,
+        requestId: request.id,
+        event: 'cover_returned_for_review',
+        detail: `${authorName}${authorRole ? ` (${authorRole})` : ''} devolvió con observaciones: ${observation}`,
+        req,
+      });
+
+      scheduleCloudSync();
+      return res.json({ ok: true, createdAt, authorName, observation });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
 router.get('/f/:token/foto', (req, res, next) => {
   try {
     const request = getRequestByToken(String(req.params.token).slice(0, 120));
@@ -422,16 +496,34 @@ router.get('/f/:token/cv', (req, res, next) => {
     const candidate = getCandidate(request.candidate_id);
     if (!candidate) return res.status(404).send('CV no disponible');
     const mime = candidate.cv_mime || 'application/pdf';
-    const ext = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'pdf';
+    const isDocx = Boolean((mime && mime.includes('wordprocessingml')) || (candidate.cv_original_name || '').toLowerCase().endsWith('.docx'));
+    const ext = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : isDocx ? 'docx' : 'pdf';
+    const disp = isDocx ? 'attachment' : 'inline';
+    const filename = isDocx && candidate.cv_original_name
+      ? candidate.cv_original_name.replace(/["\r\n]/g, '')
+      : `cv-${candidate.id}.${ext}`;
     if (candidate.cv_file_data) {
       audit({ candidateId: candidate.id, requestId: request.id, event: 'cv_viewed', req });
-      fileHeaders(res, { type: mime, disposition: `inline; filename="cv-${candidate.id}.${ext}"` });
+      fileHeaders(res, { type: mime, disposition: `${disp}; filename="${filename}"` });
       return res.send(Buffer.from(candidate.cv_file_data, 'base64'));
     }
     if (!candidate.cv_file_path || !fs.existsSync(candidate.cv_file_path)) return res.status(404).send('CV no disponible');
     audit({ candidateId: candidate.id, requestId: request.id, event: 'cv_viewed', req });
-    fileHeaders(res, { type: mime, disposition: `inline; filename="cv-${candidate.id}.${ext}"` });
+    fileHeaders(res, { type: mime, disposition: `${disp}; filename="${filename}"` });
     return res.sendFile(candidate.cv_file_path);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/f/:token/informe-entrevista.pdf', async (req, res, next) => {
+  try {
+    const request = getRequestByToken(String(req.params.token).slice(0, 120));
+    if (linkBlocked(request)) return res.status(410).send('Este link ya no está disponible.');
+    const { bytes, filename } = await renderInterviewReportPdf(request.candidate_id);
+    const disposition = req.query.download ? 'attachment' : 'inline';
+    fileHeaders(res, { type: 'application/pdf', disposition: `${disposition}; filename="${filename}"` });
+    return res.send(Buffer.from(bytes));
   } catch (err) {
     return next(err);
   }

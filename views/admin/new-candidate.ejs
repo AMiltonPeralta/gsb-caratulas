@@ -9,7 +9,7 @@
   <div class="page-head">
     <div>
       <h1>Nuevo ingreso GSB</h1>
-      <p>Subí el CV y el agente completa lo que puede de la Carátula de Ingreso. Lo que falta se termina de cargar desde el panel.</p>
+      <p>Subí el CV en PDF o Word (.docx) y el agente extrae los datos relevantes para la Carátula y el Informe de Entrevista.</p>
     </div>
   </div>
 
@@ -21,39 +21,38 @@
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="card__head">
       <div>
-        <h2>CV del candidato</h2>
-        <p>El CV es lo único que hace falta para crear el candidato.</p>
+        <h2>CV del candidato (PDF o Word)</h2>
+        <p>Se conserva el documento original y podés corregir cualquier dato manualmente.</p>
       </div>
     </div>
 
     <div class="card__body stack">
       <div class="field">
-        <label for="cv">CV en PDF *</label>
+        <label for="cv">Archivo del CV (PDF o Word .docx) *</label>
         <label class="cv-drop" for="cv" id="cv-drop">
           <span class="cv-drop__icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           </span>
           <span class="cv-drop__text">
-            <strong id="cv-name">Elegir archivo</strong>
-            <span class="hint">PDF con texto seleccionable · hasta 12 MB</span>
+            <strong id="cv-name">Elegir archivo PDF o Word (.docx)</strong>
+            <span class="hint">PDF con texto seleccionable o Word (.docx) · hasta 12 MB</span>
           </span>
-          <input type="file" id="cv" name="cv" accept=".pdf,application/pdf" class="visually-hidden" required>
+          <input type="file" id="cv" name="cv" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="visually-hidden" required>
         </label>
-        <span class="hint">El PDF tiene que permitir seleccionar texto. Los CV escaneados como imagen todavía no se pueden leer.</span>
+        <span class="hint">Se extrae la información automáticamente y se conserva el archivo original en la ficha del postulante.</span>
       </div>
 
       <div class="flash flash--info">
-        <strong>Qué hace el agente al leer el CV</strong>
-        <p style="margin:6px 0 0">Completa nombre y apellido, edad si figura, sucursal si se menciona, función, sector, área, remuneración pretendida y disponibilidad. También redacta el resumen que va como anexo de la carátula.</p>
-        <p style="margin:6px 0 0">Después vas a la carátula GSB para completar fuentes de reclutamiento, condiciones de contratación y responsables. El resumen siempre queda editable.</p>
+        <strong>Carga única GSB</strong>
+        <p style="margin:6px 0 0">Los datos extraídos se comparten automáticamente entre la Carátula de Ingreso y el Informe de Entrevista para evitar doble carga.</p>
       </div>
 
       <div class="consent" style="cursor:default">
         <span><strong>Proveedor de IA activo:</strong> <span class="pill pill--plain pill--sent"><%= aiProvider %></span><br>
-        <span class="hint">Si el proveedor falla, el sistema completa lo que puede con una lectura básica del CV y te avisa qué revisar.</span></span>
+        <span class="hint">Si el proveedor externo no está disponible, usa extracción inteligente local y habilita edición manual inmediata.</span></span>
       </div>
 
-      <p class="hint" data-analyze-note hidden>Leyendo el CV y redactando el resumen. Puede tardar unos segundos…</p>
+      <p class="hint" data-analyze-note hidden>Leyendo el CV y preparando el expediente. Puede tardar unos segundos…</p>
     </div>
 
     <div class="card__head" style="border-top:1px solid var(--line);border-bottom:0">

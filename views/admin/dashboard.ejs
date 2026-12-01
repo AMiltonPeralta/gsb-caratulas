@@ -88,16 +88,14 @@
         <% candidates.forEach(function (c) { %>
           <div class="cand-row" data-search="<%= (c.full_name + ' ' + c.position).toLowerCase() %>">
             <div class="cand-row__main">
-              <% if (c.photo_data) { %>
-                <img src="<%= c.photo_data %>" alt="<%= c.full_name %>" class="thumb" style="object-fit:cover;border-radius:8px">
-              <% } else if (c.photo_path) { %>
+              <% if (c.photo_data || c.photo_path) { %>
                 <img src="/admin/candidatos/<%= c.id %>/foto" alt="<%= c.full_name %>" class="thumb" style="object-fit:cover;border-radius:8px">
               <% } else { %>
                 <span class="thumb"><%= initials(c.full_name) %></span>
               <% } %>
               <div style="min-width:0">
                 <div class="cand-row__name" style="font-weight:600"><%= c.full_name %></div>
-                <div class="cand-row__meta"><%= c.position %><% if (c.client) { %> · <%= c.client %><% } %></div>
+                <div class="cand-row__meta"><%= c.job_function || c.position %><% if (c.branch) { %> · <%= c.branch %><% } else if (c.client) { %> · <%= c.client %><% } %></div>
               </div>
             </div>
             <div class="cand-row__progress">
@@ -110,7 +108,10 @@
                 <% if (c.request_count === 0) { %>Sin firmantes<% } else { %><%= c.signed_count %> de <%= c.request_count %> firmas<% } %>
               </span>
             </div>
-            <div><span class="pill pill--<%= c.status %>"><%= c.statusLabel %></span></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <% if (c.review_status === 'open') { %><span class="pill pill--expired">Con observaciones</span><% } %>
+              <span class="pill pill--<%= c.status %>"><%= c.statusLabel %></span>
+            </div>
             <div class="cand-row__date"><%= formatDateTime(c.created_at) %></div>
             <div class="cand-row__action" style="display:flex;gap:6px;align-items:center">
               <a class="btn btn--sm" href="/admin/candidatos/<%= c.id %>/caratula" style="background:#0f172a;color:#fff;font-weight:600">Editar carátula</a>

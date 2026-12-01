@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { buildCaratulaPdf } from './pdf.js';
+import { buildCaratulaPdf, buildInterviewReportPdf } from './pdf.js';
 import { getCandidate, getRequests, addDocument, latestDocument } from './repo.js';
 import { audit } from './db.js';
 import { nowIso } from './util.js';
@@ -83,6 +83,13 @@ export function signedPdfName(candidate) {
 
 export function unsignedPdfName(candidate) {
   return `caratula-${slugify(candidate.full_name)}.pdf`;
+}
+
+export async function renderInterviewReportPdf(candidateId) {
+  const candidate = getCandidate(candidateId);
+  if (!candidate) throw new Error('Candidato inexistente');
+  const bytes = await buildInterviewReportPdf({ candidate });
+  return { bytes, candidate, filename: `informe-entrevista-${slugify(candidate.full_name)}.pdf` };
 }
 
 export { nowIso };

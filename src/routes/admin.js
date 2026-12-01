@@ -18,7 +18,7 @@ import {
 import { candidateStatus, CANDIDATE_STATUS_LABEL, formatDateTime, nowIso, randomToken, waLink, requestStatus, STATUS_LABEL } from '../util.js';
 import { summaryHtml, shortHash, initials } from '../format.js';
 import { summarizeCandidate, extractCvText, activeProvider, analyzeCv } from '../ai.js';
-import { renderCandidatePdf, signedPdfName, unsignedPdfName } from '../documents.js';
+import { renderCandidatePdf, renderInterviewReportPdf, signedPdfName, unsignedPdfName } from '../documents.js';
 import {
   checkPassword,
   issueSession,
@@ -45,12 +45,28 @@ import {
   coverCompleteness,
   coverView,
   formatMoney,
+  isPasanteRole,
   normalizeRole,
   parseSources,
   positionTypeLabel,
   scopeLabel,
   sourcesOf,
 } from '../gsb.js';
+import {
+  GSB_SELECTORS,
+  GSB_CULTURAL_FIT_OPTIONS,
+  GSB_TECHNICAL_TEST_OPTIONS,
+  GSB_SCHEDULES,
+  dedupList,
+  getSetting,
+  setSetting,
+  getVaConfig,
+  getNomina,
+  getCareersCatalog,
+  getConveniosCatalog,
+  computeValueAdded,
+  formatSelectedBy,
+} from '../catalogs.js';
 
 const router = express.Router();
 const CV_DIR = path.join(config.uploadDir, 'cv');
@@ -59,6 +75,8 @@ const PHOTO_DIR = path.join(config.uploadDir, 'photos');
 fs.mkdirSync(CV_DIR, { recursive: true });
 fs.mkdirSync(TMP_DIR, { recursive: true });
 fs.mkdirSync(PHOTO_DIR, { recursive: true });
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 const upload = multer({
   dest: TMP_DIR,
@@ -75,7 +93,28 @@ function sniff(filePath) {
   if (buf.slice(0, 4).toString('ascii') === '%PDF') return 'pdf';
   if (buf[0] === 0x89 && buf.slice(1, 4).toString('ascii') === 'PNG') return 'png';
   if (buf[0] === 0xff && buf[1] === 0xd8) return 'jpg';
+  if (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
+    try {
+      const full = fs.readFileSync(filePath);
+      if (full.includes(Buffer.from('word/document.xml'))) return 'docx';
+    } catch {}
+  }
   return null;
+}
+
+function cvMimeForKind(kind) {
+  if (kind === 'png') return 'image/png';
+  if (kind === 'jpg') return 'image/jpeg';
+  if (kind === 'docx') return DOCX_MIME;
+  return 'application/pdf';
+}
+
+function cvExtForMime(mime = '', fallbackPath = '') {
+  if (mime === 'image/png') return 'png';
+  if (mime === 'image/jpeg') return 'jpg';
+  if (mime && mime.includes('wordprocessingml')) return 'docx';
+  if (fallbackPath && fallbackPath.toLowerCase().endsWith('.docx')) return 'docx';
+  return 'pdf';
 }
 
 function hasActiveContent(filePath) {
@@ -87,7 +126,7 @@ function hasActiveContent(filePath) {
 function ensureCvFile(candidate) {
   if (candidate?.cv_file_path && fs.existsSync(candidate.cv_file_path)) return candidate.cv_file_path;
   if (candidate?.cv_file_data) {
-    const ext = candidate.cv_mime === 'image/png' ? 'png' : candidate.cv_mime === 'image/jpeg' ? 'jpg' : 'pdf';
+    const ext = cvExtForMime(candidate.cv_mime, candidate.cv_original_name || candidate.cv_file_path);
     const target = path.join(CV_DIR, `cv-restored-${candidate.id}.${ext}`);
     try {
       fs.writeFileSync(target, Buffer.from(candidate.cv_file_data, 'base64'));
@@ -103,7 +142,7 @@ function storeCv(file) {
   const kind = sniff(file.path);
   if (!kind) {
     fs.unlinkSync(file.path);
-    throw new Error('El CV tiene que ser un PDF, PNG o JPG válido.');
+    throw new Error('El CV tiene que ser un PDF, Word (.docx), PNG o JPG válido.');
   }
   if (kind === 'pdf' && hasActiveContent(file.path)) {
     fs.unlinkSync(file.path);
@@ -320,17 +359,18 @@ router.post(
     };
 
     if (!req.file) {
-      return fail('Subí el CV en PDF para que el agente complete los datos y el resumen.');
+      return fail('Subí el CV en PDF o Word (.docx) para que el agente complete los datos y el resumen.');
     }
 
-    if (sniff(req.file.path) !== 'pdf') {
-      return fail('El CV tiene que ser un PDF. Las imágenes todavía no se pueden leer automáticamente.');
+    const kind = sniff(req.file.path);
+    if (kind !== 'pdf' && kind !== 'docx') {
+      return fail('El CV tiene que ser un archivo PDF o Word (.docx) válido.');
     }
 
-    const cvText = await extractCvText(req.file.path);
+    const cvText = await extractCvText(req.file.path, cvMimeForKind(kind));
     if (!cvText) {
       return fail(
-        'No pudimos leer texto de ese PDF. Puede ser un PDF escaneado como imagen. Subí un PDF con texto seleccionable.',
+        'No pudimos leer texto de ese archivo. Si es un PDF escaneado como imagen, probá con un PDF con texto seleccionable o Word (.docx).',
       );
     }
 
@@ -344,6 +384,7 @@ router.post(
 
     let cvPath;
     let cvData = null;
+    const cvMime = cvMimeForKind(kind);
     try {
       cvPath = storeCv(req.file);
       cvData = fs.readFileSync(cvPath).toString('base64');
@@ -378,7 +419,7 @@ router.post(
       cvPath,
       req.file.originalname ?? null,
       cvData,
-      'application/pdf',
+      cvMime,
       analysis.summary,
       analysis.summaryProvider,
       JSON.stringify(extra),
@@ -387,8 +428,6 @@ router.post(
       timestamp,
     );
 
-    // Datos propios de la carátula GSB. Lo que el CV no permite inferir queda
-    // vacío para que Selección & Desarrollo lo complete antes de compartir.
     q.run(
       `UPDATE candidates SET
          age = ?, branch = ?, selected_by = ?, technical_test = ?, cultural_fit = ?,
@@ -451,6 +490,17 @@ router.get('/admin/candidatos/:id', requireAdmin, (req, res, next) => {
   const requests = buildLinks(candidate.id, req);
   const status = candidateStatus(candidate.id);
   const documents = q.all('SELECT * FROM documents WHERE candidate_id = ? ORDER BY id DESC LIMIT 20', candidate.id);
+  let observations = [];
+  try {
+    observations = q.all('SELECT * FROM review_observations WHERE candidate_id = ? ORDER BY id DESC', candidate.id);
+  } catch {}
+  let vaFollowup = {};
+  try {
+    vaFollowup = candidate.va_followup_json ? JSON.parse(candidate.va_followup_json) : {};
+  } catch {
+    vaFollowup = {};
+  }
+
   res.render('admin/candidate', {
     candidate,
     requests,
@@ -458,6 +508,9 @@ router.get('/admin/candidatos/:id', requireAdmin, (req, res, next) => {
     statusLabel: CANDIDATE_STATUS_LABEL[status],
     audit: auditFor(candidate.id),
     documents,
+    observations,
+    vaFollowup,
+    vaConfig: getVaConfig(),
     adminName: config.adminName,
     coverFieldValue,
     summaryHtml,
@@ -516,15 +569,29 @@ router.post('/admin/candidatos/:id/datos', requireAdmin, sameOrigin, requireCsrf
 function coverValues(body) {
   const b = body ?? {};
   const oneOf = (value, allowed) => (allowed.includes(String(value ?? '')) ? String(value) : '');
-  const sources = [].concat(b.recruitment_sources ?? []).filter((item) => GSB_SOURCES.includes(String(item)));
+  const sources = parseSources([].concat(b.recruitment_sources ?? []));
+  const jobFunction = cleanText(b.job_function, 140);
+  const isPasante = isPasanteRole(jobFunction);
+  const vaCfg = getVaConfig();
+  const va = computeValueAdded(
+    {
+      modality: b.va_modality,
+      expected_result: b.va_expected_result,
+      monthly_usd: b.va_monthly_usd,
+      freed_level: b.va_freed_level,
+      hours_saved: b.va_hours_saved,
+    },
+    vaCfg,
+  );
+  const valueAddedSummary = va.summary_text || cleanText(b.value_added, 260);
   return {
     full_name: cleanText(b.full_name, 140),
     age: cleanText(b.age, 40),
     branch: cleanText(b.branch, 80),
-    selected_by: cleanText(b.selected_by, 140),
+    selected_by: formatSelectedBy(b.selected_by),
     technical_test: cleanText(b.technical_test, 120),
     cultural_fit: cleanText(b.cultural_fit, 80),
-    job_function: cleanText(b.job_function, 140),
+    job_function: jobFunction,
     sector: cleanText(b.sector, 120),
     area: cleanText(b.area, 140),
     national_manager: cleanText(b.national_manager, 140),
@@ -534,15 +601,77 @@ function coverValues(body) {
     position_type: oneOf(b.position_type, ['nuevo', 'reemplazo']),
     replaces_name: cleanText(b.replaces_name, 140),
     agreement_category: cleanText(b.agreement_category, 120),
-    gsb_category: cleanText(b.gsb_category, 80),
+    gsb_category: cleanText(b.gsb_category, 140),
     schedule: cleanText(b.schedule, 120),
     cct: cleanText(b.cct, 120),
     overtime: oneOf(b.overtime, ['SI', 'NO']),
     corporate_card: oneOf(b.corporate_card, ['SI', 'NO']),
-    gross_salary: cleanText(b.gross_salary, 40),
+    gross_salary: isPasante ? '' : cleanText(b.gross_salary, 40),
     net_salary: cleanText(b.net_salary, 40),
-    value_added: cleanText(b.value_added, 40),
+    value_added: valueAddedSummary,
+    va_json: JSON.stringify(va),
     observations: cleanText(b.observations, 500),
+  };
+}
+
+/** Carga única (E.1): sincroniza datos comunes de Carátula hacia Informe de Entrevista si existe. */
+function syncCoverToInterviewJson(candidate, values) {
+  if (!candidate.interview_report_json) return null;
+  try {
+    const report = JSON.parse(candidate.interview_report_json);
+    if (!report || typeof report !== 'object') return null;
+    report.fields = report.fields && typeof report.fields === 'object' ? report.fields : {};
+    if (values.full_name) report.fields.name = values.full_name;
+    if (values.branch) report.fields.branch = values.branch;
+    if (values.job_function) report.fields.function = values.job_function;
+    if (values.sector) report.fields.sector = values.sector;
+    if (values.area) report.fields.area = values.area;
+    if (values.age) report.fields.age = values.age;
+    if (values.sources?.length) report.fields.source = values.sources[0];
+    if (values.cultural_fit) report.fields.fitResult = values.cultural_fit;
+    if (values.technical_test) {
+      if (values.technical_test === 'N/A') {
+        report.fields.testNA = 'true';
+        report.fields.testResult = '';
+      } else {
+        report.fields.testNA = 'false';
+        report.fields.testResult = String(values.technical_test).replace('%', '');
+      }
+    }
+    delete report.fields.results;
+    return JSON.stringify(report);
+  } catch {
+    return null;
+  }
+}
+
+function coverFormRenderProps(candidate, mergedCandidate, extra = {}) {
+  let openObservations = [];
+  try {
+    openObservations = q.all(
+      "SELECT * FROM review_observations WHERE candidate_id = ? AND status = 'open' ORDER BY id DESC",
+      candidate.id,
+    );
+  } catch {}
+  return {
+    candidate,
+    adminName: config.adminName,
+    gsb: coverView(mergedCandidate),
+    completeness: coverCompleteness(mergedCandidate),
+    GSB_BRANCHES,
+    GSB_SOURCES,
+    GSB_SELECTORS,
+    GSB_CULTURAL_FIT_OPTIONS,
+    GSB_TECHNICAL_TEST_OPTIONS,
+    GSB_SCHEDULES,
+    nomina: getNomina(),
+    convenios: getConveniosCatalog(),
+    vaConfig: getVaConfig(),
+    openObservations,
+    formatMoney,
+    ok: null,
+    error: null,
+    ...extra,
   };
 }
 
@@ -558,20 +687,13 @@ router.get('/admin/candidatos/:id/caratula', requireAdmin, (req, res, next) => {
     try {
       const draft = JSON.parse(candidate.cover_draft_json);
       mergedCandidate = { ...mergedCandidate, ...draft };
+      if (Array.isArray(draft.sources) && draft.sources.length) {
+        mergedCandidate.recruitment_sources = JSON.stringify(draft.sources);
+      }
     } catch {}
   }
 
-  res.render('admin/cover-form', {
-    candidate,
-    adminName: config.adminName,
-    gsb: coverView(mergedCandidate),
-    completeness: coverCompleteness(mergedCandidate),
-    GSB_BRANCHES,
-    GSB_SOURCES,
-    formatMoney,
-    ok: req.query.ok,
-    error: null,
-  });
+  res.render('admin/cover-form', coverFormRenderProps(candidate, mergedCandidate, { ok: req.query.ok }));
 });
 
 router.post(
@@ -582,7 +704,8 @@ router.post(
     const candidate = getCandidate(Number(req.params.id));
     if (!candidate) return res.status(404).json({ ok: false, error: 'Candidato no encontrado' });
 
-    if (getRequests(candidate.id).some((r) => r.signature)) {
+    const hasSignatures = getRequests(candidate.id).some((r) => r.signature);
+    if (hasSignatures && candidate.review_status !== 'open') {
       return res.status(409).json({ ok: false, error: 'Ya hay firmas registradas: la carátula firmada no se puede modificar.' });
     }
     if (candidate.rejected_at) {
@@ -592,42 +715,46 @@ router.post(
     const values = coverValues(req.body);
     const draftJson = JSON.stringify(values);
     const fullName = values.full_name || candidate.full_name;
+    const syncedInterview = syncCoverToInterviewJson(candidate, values) || candidate.interview_report_json;
 
     q.run(
       `UPDATE candidates SET
-         full_name = ?, age = ?, branch = ?, selected_by = ?, technical_test = ?, cultural_fit = ?,
+         full_name = ?, position = ?, age = ?, branch = ?, selected_by = ?, technical_test = ?, cultural_fit = ?,
          job_function = ?, sector = ?, area = ?, national_manager = ?, branch_manager = ?, direct_leader = ?,
          recruitment_sources = ?, position_type = ?, replaces_name = ?,
          agreement_category = ?, gsb_category = ?, schedule = ?, cct = ?, overtime = ?, corporate_card = ?,
-         gross_salary = ?, net_salary = ?, value_added = ?, observations = ?,
-         cover_draft_json = ?,
+         gross_salary = ?, net_salary = ?, value_added = ?, va_json = ?, observations = ?,
+         interview_report_json = ?, cover_draft_json = ?,
          updated_at = ?
        WHERE id = ?`,
       fullName,
-      values.age || candidate.age,
+      values.job_function || candidate.position,
+      values.age,
       values.branch || candidate.branch,
-      values.selected_by || candidate.selected_by,
-      values.technical_test || candidate.technical_test,
-      values.cultural_fit || candidate.cultural_fit,
+      values.selected_by,
+      values.technical_test,
+      values.cultural_fit,
       values.job_function || candidate.job_function,
-      values.sector || candidate.sector,
-      values.area || candidate.area,
-      values.national_manager || candidate.national_manager,
-      values.branch_manager || candidate.branch_manager,
-      values.direct_leader || candidate.direct_leader,
+      values.sector,
+      values.area,
+      values.national_manager,
+      values.branch_manager,
+      values.direct_leader,
       JSON.stringify(values.sources || []),
       values.position_type || candidate.position_type,
-      values.replaces_name || candidate.replaces_name,
-      values.agreement_category || candidate.agreement_category,
-      values.gsb_category || candidate.gsb_category,
-      values.schedule || candidate.schedule,
-      values.cct || candidate.cct,
+      values.replaces_name,
+      values.agreement_category,
+      values.gsb_category,
+      values.schedule,
+      values.cct,
       values.overtime || candidate.overtime,
       values.corporate_card || candidate.corporate_card,
-      values.gross_salary || candidate.gross_salary,
-      values.net_salary || candidate.net_salary,
-      values.value_added || candidate.value_added,
-      values.observations || candidate.observations,
+      values.gross_salary,
+      values.net_salary,
+      values.value_added,
+      values.va_json,
+      values.observations,
+      syncedInterview,
       draftJson,
       nowIso(),
       candidate.id,
@@ -639,9 +766,9 @@ router.post(
     return res.json({
       ok: true,
       savedAt: new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      completeness: coverCompleteness(updated)
+      completeness: coverCompleteness(updated),
     });
-  })
+  }),
 );
 
 router.post(
@@ -661,20 +788,11 @@ router.post(
       if (isAjax) {
         return res.status(status).json({ ok: false, error: message });
       }
-      return res.status(status).render('admin/cover-form', {
-        candidate,
-        adminName: config.adminName,
-        gsb: coverView(candidate),
-        completeness: coverCompleteness(candidate),
-        GSB_BRANCHES,
-        GSB_SOURCES,
-        formatMoney,
-        ok: null,
-        error: message,
-      });
+      return res.status(status).render('admin/cover-form', coverFormRenderProps(candidate, candidate, { error: message }));
     };
 
-    if (getRequests(candidate.id).some((r) => r.signature)) {
+    const hasSignatures = getRequests(candidate.id).some((r) => r.signature);
+    if (hasSignatures && candidate.review_status !== 'open') {
       return fail('Ya hay firmas registradas: la carátula firmada no se puede modificar. Creá un candidato nuevo si necesitás cambiar el documento.', 409);
     }
     if (candidate.rejected_at) {
@@ -699,17 +817,20 @@ router.post(
       }
     }
 
+    const syncedInterview = syncCoverToInterviewJson(candidate, values) || candidate.interview_report_json;
+
     q.run(
       `UPDATE candidates SET
-         full_name = ?, age = ?, branch = ?, selected_by = ?, technical_test = ?, cultural_fit = ?,
+         full_name = ?, position = ?, age = ?, branch = ?, selected_by = ?, technical_test = ?, cultural_fit = ?,
          job_function = ?, sector = ?, area = ?, national_manager = ?, branch_manager = ?, direct_leader = ?,
          recruitment_sources = ?, position_type = ?, replaces_name = ?,
          agreement_category = ?, gsb_category = ?, schedule = ?, cct = ?, overtime = ?, corporate_card = ?,
-         gross_salary = ?, net_salary = ?, value_added = ?, observations = ?, photo_path = ?,
-         photo_data = ?, photo_mime = ?, cover_draft_json = ?,
+         gross_salary = ?, net_salary = ?, value_added = ?, va_json = ?, observations = ?, photo_path = ?,
+         photo_data = ?, photo_mime = ?, interview_report_json = ?, cover_draft_json = ?,
          updated_at = ?
        WHERE id = ?`,
       values.full_name,
+      values.job_function || candidate.position,
       values.age,
       values.branch,
       values.selected_by,
@@ -733,19 +854,29 @@ router.post(
       values.gross_salary,
       values.net_salary,
       values.value_added,
+      values.va_json,
       values.observations,
       photoPath,
       photoData,
       photoMime,
+      syncedInterview,
       JSON.stringify(values),
       nowIso(),
       candidate.id,
     );
 
-    audit({ candidateId: candidate.id, event: 'cover_updated', detail: 'Carátula GSB actualizada por Yohita', req });
+    audit({
+      candidateId: candidate.id,
+      event: candidate.review_status === 'open' ? 'cover_updated_after_observation' : 'cover_updated',
+      detail: 'Carátula GSB actualizada por Yohita',
+      req,
+    });
 
     try {
       await renderCandidatePdf(candidate.id, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
+      if (hasSignatures) {
+        await renderCandidatePdf(candidate.id, { persist: true, type: 'cover_signed', req, event: 'pdf_signed_regenerated' });
+      }
     } catch (err) {
       console.warn('[admin] no se pudo regenerar la carátula GSB:', err.message);
     }
@@ -758,6 +889,61 @@ router.post(
     return res.redirect(`/admin/candidatos/${candidate.id}?ok=caratula`);
   }),
 );
+
+/* ── Revisión de Observaciones (E.13) y Seguimiento VA 30/60/90 (Obs. 14) ── */
+
+router.post('/admin/candidatos/:id/observaciones/resolver', requireAdmin, sameOrigin, requireCsrf, wrap(async (req, res) => {
+  const candidate = getCandidate(Number(req.params.id));
+  if (!candidate) return res.status(404).end();
+  const resolvedAt = nowIso();
+  const resolvedBy = req.admin?.userName || 'Selección & Desarrollo';
+  q.run(
+    "UPDATE review_observations SET status = 'resolved', resolved_at = ?, resolved_by = ? WHERE candidate_id = ? AND status = 'open'",
+    resolvedAt,
+    resolvedBy,
+    candidate.id,
+  );
+  q.run("UPDATE candidates SET review_status = 'resolved', updated_at = ? WHERE id = ?", resolvedAt, candidate.id);
+  audit({
+    candidateId: candidate.id,
+    event: 'observations_resolved',
+    detail: `Observaciones marcadas como corregidas por ${resolvedBy}`,
+    req,
+  });
+  try {
+    await renderCandidatePdf(candidate.id, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
+  } catch {}
+  scheduleCloudSync();
+  return res.redirect(`/admin/candidatos/${candidate.id}?ok=observaciones-resueltas`);
+}));
+
+router.post('/admin/candidatos/:id/va-seguimiento', requireAdmin, sameOrigin, requireCsrf, (req, res) => {
+  const candidate = getCandidate(Number(req.params.id));
+  if (!candidate) return res.status(404).end();
+  const b = req.body ?? {};
+  const gsb = coverView(candidate);
+  const followup = {
+    initial_usd_snapshot: gsb.va?.computed_usd || 0,
+    initial_summary_snapshot: gsb.va?.summary_text || candidate.value_added || '',
+    d30_usd: cleanText(b.d30_usd, 30),
+    d30_note: cleanText(b.d30_note, 400),
+    d60_usd: cleanText(b.d60_usd, 30),
+    d60_note: cleanText(b.d60_note, 400),
+    d90_usd: cleanText(b.d90_usd, 30),
+    d90_note: cleanText(b.d90_note, 400),
+    updated_at: nowIso(),
+    updated_by: req.admin?.userName || 'Selección & Desarrollo',
+  };
+  q.run('UPDATE candidates SET va_followup_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(followup), nowIso(), candidate.id);
+  audit({
+    candidateId: candidate.id,
+    event: 'va_followup_updated',
+    detail: `Seguimiento 30/60/90 días actualizado (Base USD ${followup.initial_usd_snapshot}/mes)`,
+    req,
+  });
+  scheduleCloudSync();
+  return res.redirect(`/admin/candidatos/${candidate.id}?ok=seguimiento-va`);
+});
 
 /* ── Informe de entrevista Modelo de Talento GSB ──────────────────────── */
 
@@ -774,7 +960,6 @@ router.get('/admin/candidatos/:id/informe-entrevista', requireAdmin, (req, res, 
     }
   }
 
-  // Si tiene draft_data_json más reciente o complementario
   if (candidate.draft_data_json && (!interviewData.fields || Object.keys(interviewData.fields).length === 0)) {
     try {
       const draft = JSON.parse(candidate.draft_data_json);
@@ -789,6 +974,8 @@ router.get('/admin/candidatos/:id/informe-entrevista', requireAdmin, (req, res, 
     sources: sourcesOf(candidate),
     GSB_SOURCES,
     GSB_BRANCHES,
+    nomina: getNomina(),
+    careersCatalog: getCareersCatalog(),
     ok: req.query.ok,
   });
 });
@@ -809,17 +996,59 @@ router.post('/admin/candidatos/:id/informe-entrevista', requireAdmin, sameOrigin
     return res.status(400).json({ ok: false, error: 'Datos de informe inválidos' });
   }
 
+  if (report.fields && typeof report.fields === 'object') {
+    delete report.fields.results; // Observación 21: bloque eliminado definitivamente
+  }
+
   const savedAt = nowIso();
   report.updated_at = savedAt;
   const jsonStr = JSON.stringify(report);
   const userLabel = req.admin?.userName || 'Yohita';
 
-  q.run('UPDATE candidates SET interview_report_json = ?, draft_data_json = ?, updated_at = ? WHERE id = ?', jsonStr, jsonStr, savedAt, candidate.id);
+  const rf = report.fields || {};
+  const career = cleanText(rf.career || rf.educationDetail || candidate.academic_degree, 200);
+  const hasSignatures = getRequests(candidate.id).some((r) => r.signature);
+
+  if (!hasSignatures) {
+    // Carga única (E.1): completa en la carátula campos compartidos si estaban vacíos o desactualizados
+    const newSources = rf.source
+      ? parseSources([...new Set([rf.source, ...sourcesOf(candidate)])])
+      : sourcesOf(candidate);
+    const newFunc = (rf.function && rf.function !== 'Otra / Especificar') ? cleanText(rf.function, 140) : candidate.job_function;
+    q.run(
+      `UPDATE candidates SET
+         interview_report_json = ?, draft_data_json = ?, academic_degree = ?,
+         branch = ?, job_function = ?, sector = ?, area = ?, age = ?, recruitment_sources = ?,
+         updated_at = ?
+       WHERE id = ?`,
+      jsonStr,
+      jsonStr,
+      career,
+      cleanText(rf.branch, 80) || candidate.branch,
+      newFunc || candidate.job_function,
+      cleanText(rf.sector, 120) || candidate.sector,
+      cleanText(rf.area, 140) || candidate.area,
+      cleanText(rf.age, 40) || candidate.age,
+      JSON.stringify(newSources),
+      savedAt,
+      candidate.id,
+    );
+  } else {
+    q.run(
+      'UPDATE candidates SET interview_report_json = ?, draft_data_json = ?, academic_degree = ?, updated_at = ? WHERE id = ?',
+      jsonStr,
+      jsonStr,
+      career,
+      savedAt,
+      candidate.id,
+    );
+  }
+
   audit({ candidateId: candidate.id, event: 'interview_report_updated', detail: `Informe de entrevista actualizado por ${userLabel}`, req });
 
   try {
     await renderCandidatePdf(candidate.id, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
-    if (getRequests(candidate.id).some((r) => r.signature)) {
+    if (hasSignatures) {
       await renderCandidatePdf(candidate.id, { persist: true, type: 'cover_signed', req, event: 'pdf_signed_regenerated' });
     }
   } catch (err) {
@@ -829,6 +1058,97 @@ router.post('/admin/candidatos/:id/informe-entrevista', requireAdmin, sameOrigin
   scheduleCloudSync();
   res.json({ ok: true, updatedAt: savedAt });
 }));
+
+router.get(
+  '/admin/candidatos/:id/informe-entrevista.pdf',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const candidate = getCandidate(Number(req.params.id));
+    if (!candidate) return res.status(404).end();
+    const { bytes, filename } = await renderInterviewReportPdf(candidate.id);
+    const disposition = req.query.download ? 'attachment' : 'inline';
+    fileHeaders(res, { type: 'application/pdf', disposition: `${disposition}; filename="${filename}"` });
+    return res.send(Buffer.from(bytes));
+  }),
+);
+
+router.post(
+  '/admin/candidatos/:id/cv-extract',
+  requireAdmin,
+  upload.single('cv'),
+  sameOrigin,
+  requireCsrf,
+  wrap(async (req, res) => {
+    const candidate = getCandidate(Number(req.params.id));
+    if (!candidate) {
+      if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+      return res.status(404).json({ ok: false, error: 'Candidato no encontrado' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ ok: false, error: 'No seleccionaste ningún archivo.' });
+    }
+    const kind = sniff(req.file.path);
+    if (!kind) {
+      if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+      return res.status(422).json({ ok: false, error: 'El archivo tiene que ser PDF, Word (.docx), PNG o JPG.' });
+    }
+
+    let cvPath;
+    let cvData = null;
+    const cvMime = cvMimeForKind(kind);
+    try {
+      cvPath = storeCv(req.file);
+      cvData = fs.readFileSync(cvPath).toString('base64');
+    } catch (err) {
+      if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+      return res.status(422).json({ ok: false, error: err.message });
+    }
+
+    let extractedSummary = candidate.summary_text || '';
+    let extractedFields = {};
+    if (kind === 'pdf' || kind === 'docx') {
+      try {
+        const cvText = await extractCvText(cvPath, cvMime);
+        if (cvText) {
+          const analysis = await analyzeCv(cvText, { originalName: req.file.originalname });
+          extractedSummary = analysis.summary || cvText.slice(0, 1200);
+          extractedFields = {
+            age: analysis.fields?.age || '',
+            branch: analysis.fields?.branch || '',
+            function: analysis.fields?.job_function || analysis.fields?.position || '',
+            sector: analysis.fields?.sector || '',
+          };
+        }
+      } catch (err) {
+        console.warn('[cv-extract] aviso lectura CV:', err.message);
+      }
+    }
+
+    const keepSummary = candidate.summary_text ? candidate.summary_text : extractedSummary;
+    q.run(
+      'UPDATE candidates SET cv_file_path = ?, cv_original_name = ?, cv_file_data = ?, cv_mime = ?, summary_text = ?, updated_at = ? WHERE id = ?',
+      cvPath,
+      cleanText(req.file.originalname, 200),
+      cvData,
+      cvMime,
+      keepSummary,
+      nowIso(),
+      candidate.id,
+    );
+    audit({ candidateId: candidate.id, event: 'cv_attached', detail: `CV leído desde Informe (${kind.toUpperCase()}): ${req.file.originalname}`, req });
+    try {
+      await renderCandidatePdf(candidate.id, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
+    } catch {}
+    scheduleCloudSync();
+
+    return res.json({
+      ok: true,
+      originalName: req.file.originalname,
+      extractedSummary,
+      fields: extractedFields,
+    });
+  }),
+);
 
 router.post(
   '/admin/candidatos/:id/foto',
@@ -962,7 +1282,7 @@ router.post(
       return res.redirect(`/admin/candidatos/${candidate.id}?ok=firmado-no-editable`);
     }
 
-    const cvText = await extractCvText(cvFile);
+    const cvText = await extractCvText(cvFile, candidate.cv_mime);
     if (!cvText) {
       audit({ candidateId: candidate.id, event: 'cv_analysis_failed', detail: 'No se pudo leer el texto del CV', req });
       return res.redirect(`/admin/candidatos/${candidate.id}?ok=cv-ilegible`);
@@ -1043,7 +1363,7 @@ router.post(
       audit({ candidateId: candidate.id, event: 'summary_edited', req });
       return res.json({ ok: true, summary: text, saved: true });
     }
-    const cvText = await extractCvText(ensureCvFile(candidate));
+    const cvText = await extractCvText(ensureCvFile(candidate), candidate.cv_mime);
     const result = await summarizeCandidate(candidate, cvText);
     q.run('UPDATE candidates SET summary_text = ?, summary_source = ?, updated_at = ? WHERE id = ?', result.text, result.provider, nowIso(), candidate.id);
     audit({ candidateId: candidate.id, event: 'summary_generated', detail: `${result.provider}/${result.model}`, req });
@@ -1254,13 +1574,17 @@ router.get('/admin/candidatos/:id/cv', requireAdmin, (req, res) => {
   const candidate = getCandidate(Number(req.params.id));
   if (!candidate) return res.status(404).send('CV no disponible');
   const mime = candidate.cv_mime || 'application/pdf';
-  const ext = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'pdf';
+  const ext = cvExtForMime(mime, candidate.cv_original_name || candidate.cv_file_path);
+  const disp = ext === 'docx' ? 'attachment' : 'inline';
+  const dlName = ext === 'docx' && candidate.cv_original_name
+    ? candidate.cv_original_name.replace(/["\r\n]/g, '')
+    : `cv-${candidate.id}.${ext}`;
   if (candidate.cv_file_data) {
-    fileHeaders(res, { type: mime, disposition: `inline; filename="cv-${candidate.id}.${ext}"` });
+    fileHeaders(res, { type: mime, disposition: `${disp}; filename="${dlName}"` });
     return res.send(Buffer.from(candidate.cv_file_data, 'base64'));
   }
   if (!candidate.cv_file_path || !fs.existsSync(candidate.cv_file_path)) return res.status(404).send('CV no disponible');
-  fileHeaders(res, { type: mime, disposition: `inline; filename="cv-${candidate.id}.${ext}"` });
+  fileHeaders(res, { type: mime, disposition: `${disp}; filename="${dlName}"` });
   return res.sendFile(candidate.cv_file_path);
 });
 
@@ -1289,7 +1613,7 @@ router.post(
 
     let cvPath;
     let cvData = null;
-    const cvMime = kind === 'png' ? 'image/png' : kind === 'jpg' ? 'image/jpeg' : 'application/pdf';
+    const cvMime = cvMimeForKind(kind);
     try {
       cvPath = storeCv(req.file);
       cvData = fs.readFileSync(cvPath).toString('base64');
@@ -1490,6 +1814,86 @@ router.post('/admin/seguridad/revocar-sesiones', requireAdmin, sameOrigin, requi
 
 router.get('/admin/api/auditoria/verificar', requireAdmin, (req, res) => {
   res.json(verifyAuditChain());
+});
+
+/* ── Panel de Parámetros GSB (Tipo de cambio USD, Escala Hora, Nómina, Carreras) ── */
+
+router.get('/admin/parametros', requireAdmin, (req, res) => {
+  res.render('admin/parameters', {
+    adminName: config.adminName,
+    active: 'parametros',
+    vaConfig: getVaConfig(),
+    nomina: getNomina(),
+    careersCatalog: getCareersCatalog(),
+    extraCareers: getSetting('careers_extra', []),
+    convenios: getConveniosCatalog(),
+    ok: req.query.ok,
+  });
+});
+
+router.post('/admin/parametros', requireAdmin, sameOrigin, requireCsrf, (req, res) => {
+  const b = req.body ?? {};
+  const section = String(b.section || 'va');
+
+  if (section === 'va') {
+    const usdRate = Math.max(1, Number(String(b.usd_rate || '1200').replace(/[^\d.]/g, '')) || 1200);
+    const ids = [].concat(b.level_id ?? []);
+    const labels = [].concat(b.level_label ?? []);
+    const nets = [].concat(b.level_net ?? []);
+    const mults = [].concat(b.level_mult ?? []);
+    const hours = [].concat(b.level_hours ?? []);
+    const levels = [];
+    for (let i = 0; i < labels.length; i++) {
+      const label = cleanText(labels[i], 80);
+      if (!label) continue;
+      levels.push({
+        id: cleanText(ids[i], 40) || label.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+        label,
+        net_ars: Math.max(0, Number(String(nets[i] || '0').replace(/[^\d.]/g, '')) || 0),
+        multiplier: Math.max(0.1, Number(String(mults[i] || '1.7').replace(',', '.')) || 1.7),
+        hours_month: Math.max(1, Number(String(hours[i] || '198').replace(/[^\d.]/g, '')) || 198),
+      });
+    }
+    setSetting('va_config', { usd_rate: usdRate, levels });
+    audit({ event: 'parameters_updated', detail: `Escala Valor Hora y Tipo de Cambio USD actualizado ($${usdRate} ARS)`, req });
+    scheduleCloudSync();
+    return res.redirect('/admin/parametros?ok=va');
+  }
+
+  if (section === 'nomina') {
+    const parseLines = (txt) =>
+      dedupList(
+        String(txt ?? '')
+          .split(/\r?\n/)
+          .map((l) => l.trim().toUpperCase())
+          .filter(Boolean),
+      );
+    setSetting('nomina', {
+      functions: parseLines(b.functions),
+      sectors: parseLines(b.sectors),
+      national_managers: parseLines(b.national_managers),
+      branch_managers: parseLines(b.branch_managers),
+      direct_leaders: parseLines(b.direct_leaders),
+    });
+    audit({ event: 'parameters_updated', detail: 'Nómina vigente GSB actualizada desde Parámetros', req });
+    scheduleCloudSync();
+    return res.redirect('/admin/parametros?ok=nomina');
+  }
+
+  if (section === 'careers') {
+    const extra = dedupList(
+      String(b.extra_careers ?? '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean),
+    );
+    setSetting('careers_extra', extra);
+    audit({ event: 'parameters_updated', detail: `Catálogo de carreras actualizado (${extra.length} adicionales)`, req });
+    scheduleCloudSync();
+    return res.redirect('/admin/parametros?ok=careers');
+  }
+
+  return res.redirect('/admin/parametros');
 });
 
 /* ── Asistente Virtual GSB ────────────────────────────────────────────── */
