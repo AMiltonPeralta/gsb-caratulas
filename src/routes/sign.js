@@ -28,7 +28,7 @@ import {
 import { summaryHtml, shortHash } from '../format.js';
 import { coverFieldValue } from '../config.js';
 import { coverView, formatMoney, isDirectorio, isLeaderSigner, matchSignatureBlocks, sourcesOf, GSB_SOURCES } from '../gsb.js';
-import { getVaConfig, computeValueAdded, suggestVaModality, VA_RESULT_PRESETS } from '../catalogs.js';
+import { getVaConfig, computeValueAdded, suggestVaModality, inferHiredLevel, VA_RESULT_PRESETS } from '../catalogs.js';
 import { sameOrigin } from '../auth.js';
 import { rateLimit, fileHeaders } from '../security.js';
 
@@ -116,6 +116,7 @@ function baseData(req, request) {
       !candidate.rejected_at &&
       !['expired', 'revoked'].includes(request.effective_status),
     isLeader: isLeaderSigner(request.signer, candidate),
+    hiredLevel: inferHiredLevel(candidate.job_function || candidate.position),
     vaConfig: getVaConfig(),
     vaResultPresets: VA_RESULT_PRESETS,
     suggestedVaModality: suggestVaModality(`${candidate.area || ''} ${candidate.sector || ''}`),

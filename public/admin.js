@@ -117,6 +117,7 @@
     const status = $('[data-summary-status]', editor);
     const errorEl = $('[data-summary-error]', editor);
     const btnSave = $('[data-summary-save]', editor);
+    const btnClear = $('[data-summary-clear]', editor);
     const btnGenerate = $('[data-summary-generate]', editor);
     const btnToggle = $('[data-summary-toggle]', editor);
     const endpoint = `/admin/api/candidatos/${candidateId}/resumen`;
@@ -185,12 +186,34 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'No se pudo guardar.');
-        setStatus('Guardado');
+        setStatus(input.value.trim() ? 'Guardado (incluye hoja Anexo)' : 'Guardado (sin hoja Anexo)');
         if (!preview.hasAttribute('hidden')) preview.innerHTML = renderSummary(input.value);
       } catch (err) {
         showError(err.message);
       } finally {
         btnSave.disabled = false;
+      }
+    });
+
+    btnClear?.addEventListener('click', async () => {
+      if (input.value.trim() && !window.confirm('¿Vaciar el resumen para que no se genere la hoja «Anexo · Resumen del candidato» en el PDF?')) return;
+      showError('');
+      input.value = '';
+      btnClear.disabled = true;
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: secureHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ summary: '' }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'No se pudo vaciar el resumen.');
+        setStatus('Sin resumen (no genera hoja Anexo)');
+        if (!preview.hasAttribute('hidden')) preview.innerHTML = '';
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        btnClear.disabled = false;
       }
     });
 

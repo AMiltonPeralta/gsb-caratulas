@@ -421,8 +421,8 @@ router.post(
       req.file.originalname ?? null,
       cvData,
       cvMime,
-      analysis.summary,
-      analysis.summaryProvider,
+      '',
+      '',
       JSON.stringify(extra),
       createdBy,
       timestamp,
@@ -640,6 +640,8 @@ function syncCoverToInterviewJson(candidate, values) {
       }
     }
     delete report.fields.results;
+    delete report.fields.autonomy;
+    delete report.fields.conclusion;
     return JSON.stringify(report);
   } catch {
     return null;
@@ -933,12 +935,10 @@ router.post('/admin/candidatos/:id/va-seguimiento', requireAdmin, sameOrigin, re
   const followup = {
     initial_usd_snapshot: gsb.va?.computed_usd || 0,
     initial_summary_snapshot: gsb.va?.summary_text || candidate.value_added || '',
-    d30_usd: cleanText(b.d30_usd, 30),
-    d30_note: cleanText(b.d30_note, 400),
-    d60_usd: cleanText(b.d60_usd, 30),
-    d60_note: cleanText(b.d60_note, 400),
     d90_usd: cleanText(b.d90_usd, 30),
     d90_note: cleanText(b.d90_note, 400),
+    d180_usd: cleanText(b.d180_usd, 30),
+    d180_note: cleanText(b.d180_note, 400),
     updated_at: nowIso(),
     updated_by: req.admin?.userName || 'Selección & Desarrollo',
   };
@@ -946,7 +946,7 @@ router.post('/admin/candidatos/:id/va-seguimiento', requireAdmin, sameOrigin, re
   audit({
     candidateId: candidate.id,
     event: 'va_followup_updated',
-    detail: `Seguimiento 30/60/90 días actualizado (Base USD ${followup.initial_usd_snapshot}/mes)`,
+    detail: `Seguimiento 90 y 180 días actualizado (Base USD ${followup.initial_usd_snapshot}/mes)`,
     req,
   });
   scheduleCloudSync();
@@ -1005,7 +1005,15 @@ router.post('/admin/candidatos/:id/informe-entrevista', requireAdmin, sameOrigin
   }
 
   if (report.fields && typeof report.fields === 'object') {
-    delete report.fields.results; // Observación 21: bloque eliminado definitivamente
+    delete report.fields.results;
+    delete report.fields.autonomy;
+    delete report.fields.conclusion;
+    const candFunc = (candidate.job_function && candidate.job_function !== 'A definir')
+      ? candidate.job_function
+      : (candidate.position && candidate.position !== 'A definir' ? candidate.position : '');
+    if (candFunc && (!report.fields.function || report.fields.function === 'Otra / Especificar')) {
+      report.fields.function = candFunc;
+    }
   }
 
   const savedAt = nowIso();
@@ -1132,7 +1140,7 @@ router.post(
       }
     }
 
-    const keepSummary = candidate.summary_text ? candidate.summary_text : extractedSummary;
+    const keepSummary = candidate.summary_text || '';
     q.run(
       'UPDATE candidates SET cv_file_path = ?, cv_original_name = ?, cv_file_data = ?, cv_mime = ?, summary_text = ?, updated_at = ? WHERE id = ?',
       cvPath,
@@ -1367,8 +1375,11 @@ router.post(
     if (!candidate) return res.status(404).json({ error: 'Candidato inexistente' });
     if (req.body?.summary !== undefined) {
       const text = cleanText(req.body.summary, 8000);
-      q.run('UPDATE candidates SET summary_text = ?, summary_source = ?, updated_at = ? WHERE id = ?', text, 'manual', nowIso(), candidate.id);
-      audit({ candidateId: candidate.id, event: 'summary_edited', req });
+      q.run('UPDATE candidates SET summary_text = ?, summary_source = ?, updated_at = ? WHERE id = ?', text, text ? 'manual' : '', nowIso(), candidate.id);
+      audit({ candidateId: candidate.id, event: text ? 'summary_edited' : 'summary_cleared', req });
+      try {
+        await renderCandidatePdf(candidate.id, { persist: true, type: 'cover', req, event: 'cover_regenerated' });
+      } catch {}
       scheduleCloudSync();
       return res.json({ ok: true, summary: text, saved: true });
     }
@@ -2036,18 +2047,25 @@ router.post('/admin/parametros', requireAdmin, sameOrigin, requireCsrf, (req, re
     const parseLines = (txt) =>
       dedupList(
         String(txt ?? '')
-          .split(/\r?\n/)
-          .map((l) => l.trim().toUpperCase())
+          .split(/[\r\n;\t]+/)
+          .map((l) => l.replace(/^["']|["']$/g, '').trim().toUpperCase())
           .filter(Boolean),
       );
+    const unifiedPersonnel = dedupList([
+      ...parseLines(b.active_personnel),
+      ...parseLines(b.national_managers),
+      ...parseLines(b.branch_managers),
+      ...parseLines(b.direct_leaders),
+    ]).sort((a, c) => a.localeCompare(c, 'es'));
     setSetting('nomina', {
       functions: parseLines(b.functions),
       sectors: parseLines(b.sectors),
-      national_managers: parseLines(b.national_managers),
-      branch_managers: parseLines(b.branch_managers),
-      direct_leaders: parseLines(b.direct_leaders),
+      active_personnel: unifiedPersonnel,
+      national_managers: unifiedPersonnel,
+      branch_managers: unifiedPersonnel,
+      direct_leaders: unifiedPersonnel,
     });
-    audit({ event: 'parameters_updated', detail: 'Nómina vigente GSB actualizada desde Parámetros', req });
+    audit({ event: 'parameters_updated', detail: `Nómina vigente GSB actualizada (${unifiedPersonnel.length} personas activas)`, req });
     scheduleCloudSync();
     return res.redirect('/admin/parametros?ok=nomina');
   }

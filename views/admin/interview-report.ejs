@@ -146,12 +146,12 @@
               </select>
             </div>
 
-            <!-- 16: Medio de reclutamiento (mismas opciones de carátula incluyendo Institutos Educativos, carga única) -->
+            <!-- 16: Medio de reclutamiento (mismas opciones de carátula incluyendo INSTITUTOS EDUCATIVOS, carga única) -->
             <div>
               <label>Medio de reclutamiento</label>
               <select data-field="source" id="i-source">
                 <option value="">Seleccionar</option>
-                <% const initSource = (/^pasant[ií]a$|^pasante$/i.test(f.source || '') ? 'Institutos Educativos' : f.source) || (sources[0] || ''); %>
+                <% const initSource = (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(f.source || '') ? 'INSTITUTOS EDUCATIVOS' : f.source) || (sources[0] || ''); %>
                 <% GSB_SOURCES.forEach(function(s) { %>
                   <option value="<%= s %>" <%= initSource === s ? 'selected' : '' %>><%= s %></option>
                 <% }) %>
@@ -311,7 +311,6 @@
             <div><label>Fortalezas</label><textarea data-field="strengths"><%= f.strengths || '' %></textarea></div>
             <div><label>Oportunidades de mejora</label><textarea data-field="risks"><%= f.risks || '' %></textarea></div>
             <div class="ifull"><label>Mentalidad digital e IA: uso y evidencia</label><textarea data-field="digital" placeholder="Herramientas digitales o IA utilizadas y beneficio medido"><%= f.digital || '' %></textarea></div>
-            <div class="ifull"><label>Autonomía, adaptabilidad y productividad</label><textarea data-field="autonomy"><%= f.autonomy || '' %></textarea></div>
           </div>
           <div class="ig two" style="margin-top:10px">
             <div>
@@ -325,8 +324,6 @@
               </select>
             </div>
           </div>
-          <label style="margin-top:10px">Conclusión ejecutiva (3 a 4 líneas)</label>
-          <textarea data-field="conclusion" placeholder="Fundamento objetivo para el responsable de la vacante"><%= f.conclusion || '' %></textarea>
         </section>
 
         <div class="interview-sticky-bar">
@@ -393,19 +390,25 @@ L2:{name:'Toma de Decisiones Basada en Datos',questions:['Contame una decisión 
 L3:{name:'Gestión del Cambio y Pensamiento Estratégico',questions:['Relatá una mejora de proceso que necesitó cambiar hábitos de tu equipo. ¿Cómo explicaste el propósito y lograste que se adoptara?','Contame una transformación en la que hubo resistencia de otras áreas. ¿Qué estrategia ejecutaste, cómo mediste la adopción y qué aprendiste?','Describí un cambio estratégico que anticipaste antes de que fuera urgente. ¿Cómo construiste el caso económico, movilizaste a los responsables y verificaste resultados sostenibles?']}
 };
 
-// Carga única: si el informe tenía "Otra / Especificar" pero la carátula ya tiene función real, usar la de la carátula
+// Carga única (Ajuste 06): heredar siempre la Función cargada en Carátula cuando esté definida
 const savedFields = Object.assign({}, INITIAL_DATA.fields || INITIAL_DATA || {});
-if ((!savedFields.function || savedFields.function === 'Otra / Especificar') && CANDIDATE_DEFAULTS.function && CANDIDATE_DEFAULTS.function !== 'A definir') {
+if (CANDIDATE_DEFAULTS.function && CANDIDATE_DEFAULTS.function !== 'A definir' && (!savedFields.function || savedFields.function === 'Otra / Especificar')) {
   savedFields.function = CANDIDATE_DEFAULTS.function;
 }
-if (/^pasant[ií]a$|^pasante$/i.test(savedFields.source || '')) {
-  savedFields.source = 'Institutos Educativos';
+if (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(savedFields.source || '')) {
+  savedFields.source = 'INSTITUTOS EDUCATIVOS';
 }
 if (!savedFields.career && (savedFields.educationDetail || CANDIDATE_DEFAULTS.career)) {
   savedFields.career = savedFields.educationDetail || CANDIDATE_DEFAULTS.career;
 }
+delete savedFields.results;
+delete savedFields.autonomy;
+delete savedFields.conclusion;
 
 const initialFields = Object.assign({}, CANDIDATE_DEFAULTS, savedFields);
+if (CANDIDATE_DEFAULTS.function && CANDIDATE_DEFAULTS.function !== 'A definir' && (!initialFields.function || initialFields.function === 'Otra / Especificar')) {
+  initialFields.function = CANDIDATE_DEFAULTS.function;
+}
 const matchedAreaKey = Object.keys(AREAS).find(k => k.toLowerCase() === String(initialFields.area || '').trim().toLowerCase());
 if (matchedAreaKey) initialFields.area = matchedAreaKey;
 else if (!AREAS[initialFields.area]) initialFields.area = 'Marketing';
@@ -417,7 +420,7 @@ let S = {
   updated_at: INITIAL_DATA.updated_at || null
 };
 
-// Restaurar borrador local solo si es más nuevo que el servidor y sin pisar competencias
+// Restaurar borrador local solo si es más nuevo que el servidor y sin pisar competencias ni Función de Carátula
 try {
   const localSaved = localStorage.getItem('gsb_interview_' + CANDIDATE_ID);
   if (localSaved) {
@@ -427,6 +430,7 @@ try {
     if (parsed && (!serverTs || localTs > serverTs)) {
       if (parsed.fields) {
         Object.entries(parsed.fields).forEach(([fk, fv]) => {
+          if (fk === 'results' || fk === 'autonomy' || fk === 'conclusion') return;
           if (fv !== undefined && fv !== null && fv !== '' && fv !== 'Otra / Especificar') S.fields[fk] = fv;
         });
       }
@@ -449,6 +453,13 @@ try {
     }
   }
 } catch (e) {}
+
+if (CANDIDATE_DEFAULTS.function && CANDIDATE_DEFAULTS.function !== 'A definir' && (!S.fields.function || S.fields.function === 'Otra / Especificar')) {
+  S.fields.function = CANDIDATE_DEFAULTS.function;
+}
+if (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(S.fields.source || '')) {
+  S.fields.source = 'INSTITUTOS EDUCATIVOS';
+}
 
 const esc = x => String(x ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const val = k => S.fields[k] || '';
@@ -501,8 +512,10 @@ function syncChildrenFields() {
 function collectStateFromDom() {
   syncCareerValue();
   syncChildrenFields();
-  // Eliminar siempre el campo obsoleto results (Observación 21 / E.6)
+  // Eliminar campos obsoletos (Ajuste 07)
   delete S.fields.results;
+  delete S.fields.autonomy;
+  delete S.fields.conclusion;
 
   document.querySelectorAll('[data-field]').forEach(el => {
     const k = el.dataset.field;
@@ -551,6 +564,13 @@ function triggerAutoSave() {
 }
 
 function setupSearchableCombos() {
+  const normSearch = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const matchTokens = (item, qNorm) => {
+    if (!qNorm) return true;
+    const target = normSearch(item);
+    return qNorm.split(/\s+/).every(tok => target.includes(tok));
+  };
+
   document.querySelectorAll('[data-combo]').forEach(wrap => {
     const type = wrap.dataset.combo;
     const input = wrap.querySelector('input');
@@ -558,11 +578,11 @@ function setupSearchableCombos() {
     if (!input || !list) return;
 
     function render(qRaw) {
-      const q = String(qRaw || '').trim().toLowerCase();
+      const q = normSearch(qRaw);
       if (type === 'careers') {
         let html = '';
         (CAREERS_CATALOG.groups || []).forEach(g => {
-          const matches = (g.items || []).filter(it => !q || it.toLowerCase().includes(q));
+          const matches = (g.items || []).filter(it => matchTokens(it, q));
           if (matches.length) {
             html += `<div class="gsb-combo__group">${esc(g.group)}</div>`;
             html += matches.map(it => `<button type="button" class="gsb-combo__item" data-val="${esc(it)}">${esc(it)}</button>`).join('');
@@ -576,9 +596,10 @@ function setupSearchableCombos() {
       }
 
       const arr = type === 'functions' ? (NOMINA.functions || []) : (NOMINA.sectors || []);
-      const filtered = arr.filter(x => !q || x.toLowerCase().includes(q));
+      const filtered = arr.filter(x => matchTokens(x, q));
       if (!filtered.length) { list.hidden = true; return; }
-      list.innerHTML = filtered.slice(0, 50).map(x => `<button type="button" class="gsb-combo__item" data-val="${esc(x)}">${esc(x)}</button>`).join('');
+      const header = `<div class="gsb-combo__group">${q ? `Coincidencias (${filtered.length} de ${arr.length})` : `Total disponible (${arr.length})`}</div>`;
+      list.innerHTML = header + filtered.map(x => `<button type="button" class="gsb-combo__item" data-val="${esc(x)}">${esc(x)}</button>`).join('');
       list.hidden = false;
     }
 
@@ -842,8 +863,8 @@ function putComp(k, p, v) {
 
 function summarizeComps() {
   const keys = allKeys();
-  // Observación 22 / E.5: solo competencias efectivamente completadas y evaluadas (sin mostrar campos vacíos)
-  const done = keys.filter(k => data(k).answer.trim() || data(k).grade !== 'PV');
+  // Ajuste 08: ocultar en el informe final cualquier competencia sin observaciones cargadas
+  const done = keys.filter(k => Boolean(data(k).answer && data(k).answer.trim()));
   return { keys, done };
 }
 
@@ -851,10 +872,9 @@ function renderReport() {
   const { done } = summarizeComps();
   const rows = done.map(k => {
     const d = data(k), msg = d.answer.trim(), g = d.grade || 'PV';
-    return `<tr><td style="width:36%"><b>${k}</b> · ${esc(COMP[k] ? COMP[k].name : '')}</td><td style="width:10%"><b>${esc(g)}</b></td><td style="width:54%">${esc(msg || 'Competencia evaluada')}</td></tr>`;
+    return `<tr><td style="width:36%"><b>${k}</b> · ${esc(COMP[k] ? COMP[k].name : '')}</td><td style="width:10%"><b>${esc(g)}</b></td><td style="width:54%">${esc(msg)}</td></tr>`;
   }).join('');
 
-  const summary = val('conclusion') || 'Evaluación en curso.';
   const testVal = k => String(val(k + 'NA')) === 'true' ? 'N/A' : (val(k + 'Result') ? esc(val(k + 'Result')) + (k === 'test' && !String(val('testResult')).includes('%') ? '%' : '') : 'Pendiente');
   const careerStr = [val('career'), val('education')].filter(Boolean).join(' · ') || '—';
 
@@ -892,7 +912,7 @@ function renderReport() {
     <p><b>Fit Cultural:</b> ${testVal('fit')} <b>· Prueba técnica:</b> ${testVal('test')}</p>
     ${val('clarifications') ? `<p><b>Aclaraciones:</b> ${out('clarifications')}</p>` : ''}
     <h2>Competencias evaluadas (${done.length})</h2>
-    ${done.length ? `<table><tr><th>Competencia</th><th>Grado</th><th>Respuesta y comportamiento</th></tr>${rows}</table>` : `<p class="muted">Completá al menos una competencia para incluirla en el informe.</p>`}
+    ${done.length ? `<table><tr><th>Competencia</th><th>Grado</th><th>Respuesta y comportamiento</th></tr>${rows}</table>` : `<p class="muted">Completá observaciones en al menos una competencia para incluirla en el informe.</p>`}
     <div class="two">
       <div>
         <h2>Fortalezas y oportunidades</h2>
@@ -900,13 +920,12 @@ function renderReport() {
         <p><b>Oportunidades de mejora:</b> ${out('risks')}</p>
       </div>
       <div>
-        <h2>Productividad y herramientas</h2>
+        <h2>Mentalidad digital / IA</h2>
         <p><b>Digital e IA:</b> ${out('digital')}</p>
-        <p><b>Autonomía / productividad:</b> ${out('autonomy')}</p>
       </div>
     </div>
     <h2>Resultado del análisis</h2>
-    <div class="summary"><b>${out('decision', 'Pendiente de definir')}</b> · ${esc(summary)}</div>
+    <div class="summary"><b>Resultado: ${out('decision', 'Pendiente de definir')}</b></div>
     <div class="footer">Grados: A Influencia · B Autónomo · C Mejora · D Insuficiente · PV Sin evidencia suficiente. Modelo de Talento GSB 2026.</div>
   `;
 }
@@ -925,9 +944,7 @@ ${done.map(k => `${k} · ${COMP[k] ? COMP[k].name : ''} [${data(k).grade}]: ${da
 FORTALEZAS: ${val('strengths')}
 OPORTUNIDADES: ${val('risks')}
 DIGITAL/IA: ${val('digital')}
-AUTONOMÍA: ${val('autonomy')}
-RESULTADO: ${val('decision')}
-CONCLUSIÓN: ${val('conclusion')}`;
+RESULTADO: ${val('decision')}`;
 }
 
 function copyReport() {

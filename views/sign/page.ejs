@@ -210,7 +210,7 @@
           <div class="fact"><div class="fact__label">Sucursal</div><div class="fact__value"><%= f.branch || gsb.branch || '—' %></div></div>
           <div class="fact"><div class="fact__label">Sector / Área</div><div class="fact__value"><%= f.sector || gsb.sector || '—' %> · <%= f.area || gsb.area || '—' %></div></div>
           <div class="fact"><div class="fact__label">Entrevistador/es</div><div class="fact__value"><%= f.interviewer || '—' %></div></div>
-          <div class="fact"><div class="fact__label">Reclutamiento</div><div class="fact__value"><%= (/^pasant[ií]a$/i.test(f.source || '') ? 'Institutos Educativos' : f.source) || (gsb.sources && gsb.sources[0]) || '—' %></div></div>
+          <div class="fact"><div class="fact__label">Reclutamiento</div><div class="fact__value"><%= (/^pasant[ií]a$|^institutos\s+educativos$/i.test(f.source || '') ? 'INSTITUTOS EDUCATIVOS' : f.source) || (gsb.sources && gsb.sources[0]) || '—' %></div></div>
           <div class="fact"><div class="fact__label">Formación académica</div><div class="fact__value"><%= [f.career || candidate.academic_degree, f.education].filter(Boolean).join(' · ') || '—' %></div></div>
           <div class="fact"><div class="fact__label">Transporte / Traslado</div><div class="fact__value"><%= f.transport || '—' %> · <%= f.commute || '—' %></div></div>
           <div class="fact"><div class="fact__label">Pretensión / Disp.</div><div class="fact__value"><%= f.salary || '—' %> · <%= f.availability || '—' %></div></div>
@@ -244,7 +244,7 @@
             L2: 'Toma de Decisiones Basada en Datos',
             L3: 'Gestión del Cambio y Pensamiento Estratégico'
           };
-          const evalComps = Object.entries(comps).filter(([_, c]) => c && ((c.answer && String(c.answer).trim()) || (c.grade && c.grade !== 'PV')));
+          const evalComps = Object.entries(comps).filter(([_, c]) => c && c.answer && String(c.answer).trim());
         %>
         <% if (evalComps.length) { %>
           <div style="margin-bottom:14px">
@@ -256,7 +256,7 @@
                     <span><%= k %><%= COMP_TITLES[k] ? ` · ${COMP_TITLES[k]}` : '' %></span>
                     <span class="pill pill--plain">Grado <%= c.grade || 'PV' %></span>
                   </div>
-                  <div style="font-size:11.5px;color:var(--text);margin-top:4px"><%= (c.answer && String(c.answer).trim()) ? c.answer : 'Competencia evaluada en entrevista.' %></div>
+                  <div style="font-size:11.5px;color:var(--text);margin-top:4px;white-space:pre-line"><%= String(c.answer).trim() %></div>
                 </div>
               <% }) %>
             </div>
@@ -267,34 +267,25 @@
           <% if (f.strengths) { %>
             <div style="background:#f4fbf7;border:1px solid #d2f0df;border-radius:6px;padding:10px">
               <b style="color:#1d6f42;font-size:11.5px">Fortalezas:</b>
-              <div style="font-size:11.5px;margin-top:4px"><%= f.strengths %></div>
+              <div style="font-size:11.5px;margin-top:4px;white-space:pre-line"><%= f.strengths %></div>
             </div>
           <% } %>
           <% if (f.risks) { %>
             <div style="background:#fffaf0;border:1px solid #fae1b3;border-radius:6px;padding:10px">
               <b style="color:#925f0a;font-size:11.5px">Oportunidades de mejora:</b>
-              <div style="font-size:11.5px;margin-top:4px"><%= f.risks %></div>
+              <div style="font-size:11.5px;margin-top:4px;white-space:pre-line"><%= f.risks %></div>
             </div>
           <% } %>
           <% if (f.digital) { %>
-            <div style="background:#f8f9fa;border:1px solid var(--line);border-radius:6px;padding:10px">
+            <div style="background:#f8f9fa;border:1px solid var(--line);border-radius:6px;padding:10px;grid-column:1 / -1">
               <b style="font-size:11.5px">Mentalidad digital / IA:</b>
-              <div style="font-size:11.5px;margin-top:4px"><%= f.digital %></div>
-            </div>
-          <% } %>
-          <% if (f.autonomy) { %>
-            <div style="background:#f8f9fa;border:1px solid var(--line);border-radius:6px;padding:10px">
-              <b style="font-size:11.5px">Autonomía y productividad:</b>
-              <div style="font-size:11.5px;margin-top:4px"><%= f.autonomy %></div>
+              <div style="font-size:11.5px;margin-top:4px;white-space:pre-line"><%= f.digital %></div>
             </div>
           <% } %>
         </div>
 
         <div style="background:#f9f9fb;border:1px solid var(--line);border-radius:8px;padding:12px">
-          <div style="font-size:12px"><b>Decisión:</b> <span class="pill pill--signed"><%= f.decision || 'Pendiente' %></span></div>
-          <% if (f.conclusion) { %>
-            <div style="font-size:12px;margin-top:6px"><b>Conclusión:</b> <%= f.conclusion %></div>
-          <% } %>
+          <div style="font-size:12px"><b>Resultado:</b> <span class="pill pill--signed"><%= f.decision || 'Pendiente' %></span></div>
         </div>
       </div>
     <% } else { %>
@@ -402,18 +393,25 @@
             <div class="field" id="s-va-level-wrap" style="<%= initMod === 'apoya' ? '' : 'display:none;' %>margin:0">
               <label for="s-va-level" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">¿A qué nivel de puesto le libera horas? *</label>
               <select class="select" id="s-va-level" style="cursor:pointer">
-                <option value="">Elegir nivel de puesto</option>
+                <option value="">Seleccionar puesto existente al que se le ahorra carga operativa…</option>
                 <% vaConfig.levels.forEach(function (lvl) { %>
                   <option value="<%= lvl.id %>" data-usd="<%= lvl.hourly_usd %>" <%= curVa.freed_level === lvl.id ? 'selected' : '' %>>
                     <%= lvl.label %> — USD <%= lvl.hourly_usd %>/h
                   </option>
                 <% }) %>
               </select>
+              <span style="font-size:11px;color:#475569;margin-top:3px;display:block;line-height:1.35">
+                Seleccioná el <strong>puesto existente al que se le ahorra carga operativa</strong> (Técnico, Administrativo, Líder o Gerente).
+              </span>
             </div>
 
             <div class="field" id="s-va-hours-wrap" style="<%= initMod === 'apoya' ? '' : 'display:none;' %>margin:0">
               <label for="s-va-hours" style="font-size:12px;font-weight:700;color:#0f172a;display:block;margin-bottom:4px">Horas mensuales ahorradas *</label>
               <input class="input" id="s-va-hours" inputmode="decimal" value="<%= curVa.hours_saved || '' %>" placeholder="Ej.: 25">
+            </div>
+
+            <div id="s-va-same-level-alert" role="status" style="display:none;grid-column:1 / -1;padding:9px 12px;border-radius:8px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-size:11.5px;line-height:1.4">
+              <strong>ℹ️ Atención:</strong> elegiste el mismo nivel del puesto contratado. Recordá indicar el <strong>puesto existente al que se le ahorra carga operativa</strong> (Técnico, Administrativo, Líder o Gerente).
             </div>
           </div>
 
@@ -623,6 +621,7 @@
     signed: <%- JSON.stringify(Boolean(signed)) %>,
     rejected: <%- JSON.stringify(Boolean(rejected)) %>,
     isLeader: <%- JSON.stringify(Boolean(typeof isLeader !== 'undefined' && isLeader)) %>,
+    hiredLevel: <%- JSON.stringify(typeof hiredLevel !== 'undefined' ? hiredLevel : '') %>,
     hasExistingVa: <%- JSON.stringify(Boolean((gsb && gsb.va && gsb.va.valid) || (gsb && gsb.value_added))) %>,
     vaResultPresets: <%- JSON.stringify((typeof vaResultPresets !== 'undefined' && vaResultPresets) ? vaResultPresets : { genera: [], apoya: [] }).replace(/</g, '\\u003c') %>
   };

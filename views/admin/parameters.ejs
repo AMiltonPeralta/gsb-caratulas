@@ -107,28 +107,26 @@
           <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:14px">
             <div class="field">
               <label for="nom-func">Funciones vigentes (<%= nomina.functions.length %>)</label>
-              <textarea class="textarea" id="nom-func" name="functions" rows="8"><%= nomina.functions.join('\n') %></textarea>
+              <textarea class="textarea" id="nom-func" name="functions" rows="9"><%= nomina.functions.join('\n') %></textarea>
             </div>
             <div class="field">
               <label for="nom-sec">Sectores vigentes (<%= nomina.sectors.length %>)</label>
-              <textarea class="textarea" id="nom-sec" name="sectors" rows="8"><%= nomina.sectors.join('\n') %></textarea>
-            </div>
-            <div class="field">
-              <label for="nom-nat">Responsables Nacionales (<%= nomina.national_managers.length %>)</label>
-              <textarea class="textarea" id="nom-nat" name="national_managers" rows="6"><%= nomina.national_managers.join('\n') %></textarea>
-            </div>
-            <div class="field">
-              <label for="nom-br">Responsables Sector / Sucursal (<%= nomina.branch_managers.length %>)</label>
-              <textarea class="textarea" id="nom-br" name="branch_managers" rows="6"><%= nomina.branch_managers.join('\n') %></textarea>
-            </div>
-            <div class="field">
-              <label for="nom-lead">Líderes / Tutores Directos (<%= nomina.direct_leaders.length %>)</label>
-              <textarea class="textarea" id="nom-lead" name="direct_leaders" rows="6"><%= nomina.direct_leaders.join('\n') %></textarea>
+              <textarea class="textarea" id="nom-sec" name="sectors" rows="9"><%= nomina.sectors.join('\n') %></textarea>
             </div>
           </div>
 
+          <div class="field" style="margin-top:14px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px">
+              <label for="nom-pers" style="margin:0">Personal Activo en Nómina Vigente (<span id="nom-pers-count"><%= (nomina.active_personnel || nomina.national_managers || []).length %></span> personas)</label>
+              <label class="btn btn--soft btn--sm" for="nom-csv-file" style="cursor:pointer;margin:0">Importar listado (.csv / .txt)</label>
+              <input type="file" id="nom-csv-file" accept=".csv,.txt" class="visually-hidden">
+            </div>
+            <textarea class="textarea" id="nom-pers" name="active_personnel" rows="10" placeholder="Pegá acá el 100% de los nombres de personal activo desde Excel (uno por línea)..."><%= (nomina.active_personnel || nomina.national_managers || []).join('\n') %></textarea>
+            <span class="hint">Alimenta con buscador el 100% de <strong>Responsable Nacional</strong>, <strong>Responsable Sector / Sucursal</strong> y <strong>Líder / Tutor Directo</strong> sin recortes ni duplicados. Podés pegar directamente una columna entera de Excel o importar un archivo .csv/.txt.</span>
+          </div>
+
           <div class="summary-editor__bar" style="margin-top:14px">
-            <span class="hint">Incluye de base PASANTE y TÉCNICO SEGURIDAD E HIGIENE, además de los responsables ya registrados en expedientes reales.</span>
+            <span class="hint">Incluye de base PASANTE y TÉCNICO SEGURIDAD E HIGIENE, además de todo el personal activo registrado.</span>
             <button class="btn btn--sm" type="submit" style="margin-left:auto">Guardar nómina vigente</button>
           </div>
         </form>
@@ -200,6 +198,37 @@
   }
 
   form.addEventListener('input', recalcTable);
+
+  var csvInput = document.getElementById('nom-csv-file');
+  var persArea = document.getElementById('nom-pers');
+  var persCount = document.getElementById('nom-pers-count');
+  function updatePersCount() {
+    if (!persArea || !persCount) return;
+    var items = persArea.value.split(/[\r\n;\t]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    persCount.textContent = String(new Set(items.map(function (s) { return s.toUpperCase(); })).size);
+  }
+  if (persArea) persArea.addEventListener('input', updatePersCount);
+  if (csvInput && persArea) {
+    csvInput.addEventListener('change', function () {
+      var file = csvInput.files && csvInput.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var raw = String(reader.result || '');
+        var lines = raw.split(/[\r\n]+/).map(function (line) {
+          var firstCol = line.split(/[;\t]/)[0] || '';
+          return firstCol.replace(/^["']|["']$/g, '').trim().toUpperCase();
+        }).filter(function (v) {
+          return v && v !== 'NOMBRE' && v !== 'APELLIDO Y NOMBRE' && v !== 'NOMINA' && v !== 'NÓMINA' && v !== 'LEGAJO';
+        });
+        var existing = persArea.value.split(/[\r\n]+/).map(function (s) { return s.trim().toUpperCase(); }).filter(Boolean);
+        var merged = Array.from(new Set(existing.concat(lines))).sort(function (a, b) { return a.localeCompare(b, 'es'); });
+        persArea.value = merged.join('\n');
+        updatePersCount();
+      };
+      reader.readAsText(file, 'utf-8');
+    });
+  }
 })();
 </script>
 

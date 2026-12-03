@@ -392,18 +392,25 @@
           <div class="gsb-field" id="va-apoya-level-field" style="<%= (!va.modality || va.modality === 'apoya') ? '' : 'display:none;' %>">
             <label class="gsb-field__label" for="c-va-level">¿A qué nivel de puesto le libera horas? *</label>
             <select class="input" id="c-va-level" name="va_freed_level">
-              <option value="">Elegir nivel de la escala GSB</option>
+              <option value="">Seleccionar puesto existente al que se le ahorra carga operativa…</option>
               <% vaConfig.levels.forEach(function (lvl) { %>
                 <option value="<%= lvl.id %>" data-usd="<%= lvl.hourly_usd %>" <%= va.freed_level === lvl.id ? 'selected' : '' %>>
                   <%= lvl.label %> — USD <%= lvl.hourly_usd %>/hora ($<%= lvl.hourly_ars.toLocaleString('es-AR') %> ARS/h)
                 </option>
               <% }) %>
             </select>
+            <span class="hint" style="display:block;margin-top:4px;font-size:11.5px;color:#475569">
+              Seleccioná el <strong>puesto existente al que se le ahorra carga operativa</strong> (Técnico, Administrativo, Líder o Gerente).
+            </span>
           </div>
 
           <div class="gsb-field" id="va-apoya-hours-field" style="<%= (!va.modality || va.modality === 'apoya') ? '' : 'display:none;' %>">
             <label class="gsb-field__label" for="c-va-hours">Horas mensuales ahorradas *</label>
             <input class="input" id="c-va-hours" name="va_hours_saved" value="<%= va.hours_saved || '' %>" inputmode="decimal" placeholder="Ej.: 20">
+          </div>
+
+          <div id="c-va-same-level-alert" class="gsb-field--full" role="status" style="display:none;padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-size:12px;line-height:1.45">
+            <strong>ℹ️ Atención:</strong> seleccionaste el mismo nivel del puesto contratado. Recordá indicar el <strong>puesto existente al que se le ahorra carga operativa</strong> (por ejemplo: Técnico, Administrativo, Líder o Gerente).
           </div>
         </div>
 
@@ -414,7 +421,7 @@
             <%= va.summary_text || 'Completá el resultado esperado y los valores para calcular la Proyección Inicial en USD/mes.' %>
           </div>
           <div class="va-preview-box__note">
-            Identificado como <strong>proyección inicial estimada</strong> (no rentabilidad efectivamente generada). Se conservará para comparar con resultados reales a los 30, 60 y 90 días.
+            Identificado como <strong>proyección inicial estimada</strong> (no rentabilidad efectivamente generada). Se conservará para comparar con resultados reales a los <strong>90 y 180 días</strong>.
           </div>
         </div>
       </div>
@@ -606,36 +613,53 @@ document.addEventListener('DOMContentLoaded', function() {
     setVaModality(isGenera ? 'genera' : 'apoya');
   }
 
+  function inferLevelFromFunction(fnStr) {
+    const n = String(fnStr || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    if (!n) return '';
+    if (n.includes('PASANTE')) return 'pasante';
+    if (n.includes('GERENTE') || n.includes('DIRECTOR')) return 'gerente';
+    if (['LIDER', 'COORDINADOR', 'SUPERVISOR', 'JEFE', 'RESPONSABLE', 'COLIDER'].some(function(k) { return n.includes(k); })) return 'lider';
+    if (['ADMINISTRATIVO', 'ADMINISTRADOR', 'ANALISTA', 'ASISTENTE', 'AUXILIAR', 'CADETE', 'COMPRAS', 'CAPACITADOR', 'AUDITOR'].some(function(k) { return n.includes(k); })) return 'administrativo';
+    if (['TECNICO', 'MECANICO', 'OPERARIO', 'ELECTRICISTA', 'HERRERO', 'PINTOR', 'TORNERO', 'CHOFER', 'DEPOSITO', 'INGENIERO DE SERVICIO', 'DIBUJANTE'].some(function(k) { return n.includes(k); })) return 'tecnico';
+    return '';
+  }
+
   function recalcVa() {
     const mod = getSelectedVaModality();
     const resTx = (document.getElementById('c-va-result')?.value || '').trim();
     const previewEl = document.getElementById('va-preview-text');
     const hiddenVa = document.getElementById('c-va');
+    const sameLvlAlert = document.getElementById('c-va-same-level-alert');
     let usd = 0;
 
     if (mod === 'genera') {
       const mVal = Number(String(document.getElementById('c-va-usd')?.value || '').replace(/[^\d.]/g, '')) || 0;
       usd = Math.round(mVal);
+      if (sameLvlAlert) sameLvlAlert.style.display = 'none';
     } else {
       const lvlSel = document.getElementById('c-va-level');
       const opt = lvlSel?.selectedOptions?.[0];
       const hourlyUsd = Number(opt?.dataset?.usd || 0);
       const hrs = Number(String(document.getElementById('c-va-hours')?.value || '').replace(/[^\d.]/g, '')) || 0;
       usd = Math.round(hrs * hourlyUsd);
+      const hiredLvl = inferLevelFromFunction(document.getElementById('c-function')?.value || '');
+      if (sameLvlAlert) {
+        sameLvlAlert.style.display = (lvlSel?.value && hiredLvl && lvlSel.value === hiredLvl) ? '' : 'none';
+      }
     }
 
     if (usd > 0 && resTx) {
-      const summary = 'Proyección inicial: USD ' + usd.toLocaleString('es-AR') + '/mes (' + resTx + ')';
+      const summary = 'USD ' + usd.toLocaleString('es-AR') + '/mes — ' + resTx;
       if (previewEl) previewEl.textContent = summary;
       if (hiddenVa) hiddenVa.value = summary;
     } else if (usd > 0) {
-      if (previewEl) previewEl.textContent = 'Proyección inicial: USD ' + usd.toLocaleString('es-AR') + '/mes — falta completar "¿Qué resultado esperamos?"';
+      if (previewEl) previewEl.textContent = 'USD ' + usd.toLocaleString('es-AR') + '/mes — falta completar "¿Qué resultado esperamos?"';
     } else {
       if (previewEl) previewEl.textContent = 'Completá el resultado esperado y los valores para calcular la Proyección Inicial en USD/mes.';
     }
   }
 
-  ['c-va-result', 'c-va-usd', 'c-va-level', 'c-va-hours'].forEach(function(id) {
+  ['c-va-result', 'c-va-usd', 'c-va-level', 'c-va-hours', 'c-function'].forEach(function(id) {
     const el = document.getElementById(id);
     el?.addEventListener('input', recalcVa);
     el?.addEventListener('change', recalcVa);
@@ -668,6 +692,10 @@ document.addEventListener('DOMContentLoaded', function() {
     return [];
   }
 
+  function normSearch(str) {
+    return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+
   document.querySelectorAll('[data-combo]').forEach(function(wrap) {
     const type = wrap.dataset.combo;
     const input = wrap.querySelector('input');
@@ -675,15 +703,22 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!input || !list) return;
 
     function render(filterText) {
-      const q = String(filterText || '').trim().toLowerCase();
-      const opts = getOptionsForCombo(type).filter(function(o) {
-        return !q || o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q);
+      const qTokens = normSearch(filterText).split(/\s+/).filter(Boolean);
+      const allOpts = getOptionsForCombo(type);
+      const opts = allOpts.filter(function(o) {
+        if (!qTokens.length) return true;
+        const hay = normSearch(o.label + ' ' + o.value);
+        return qTokens.every(function(tok) { return hay.includes(tok); });
       });
       if (!opts.length) {
         list.hidden = true;
         return;
       }
-      list.innerHTML = opts.slice(0, 60).map(function(o) {
+      // Ajuste 01: sin límite ni paginación (.slice eliminado) para visualizar la totalidad de la nómina activa
+      const headerHtml = allOpts.length > 8
+        ? '<div class="gsb-combo__group">Mostrando ' + opts.length + ' de ' + allOpts.length + ' opciones</div>'
+        : '';
+      list.innerHTML = headerHtml + opts.map(function(o) {
         const escVal = o.value.replace(/"/g, '&quot;');
         const escConv = (o.convenio || '').replace(/"/g, '&quot;');
         const escLbl = o.label.replace(/&/g, '&amp;').replace(/</g, '&lt;');

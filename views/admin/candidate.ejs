@@ -30,7 +30,7 @@
       <% if (ok === 'cv-invalido') { %>El archivo del CV tiene que ser un PDF, Word (.docx), JPG o PNG válido.<% } %>
       <% if (ok === 'informe') { %>Informe de entrevista y competencias guardados correctamente. Ya están incluidos en el PDF.<% } %>
       <% if (ok === 'observaciones-resueltas') { %>Las observaciones quedaron marcadas como corregidas y el PDF fue actualizado.<% } %>
-      <% if (ok === 'seguimiento-va') { %>Seguimiento de Valor Agregado (30 / 60 / 90 días) guardado correctamente.<% } %>
+      <% if (ok === 'seguimiento-va') { %>Seguimiento de Valor Agregado (90 y 180 días) guardado correctamente.<% } %>
       <% if (ok === 'firma-borrada') { %>La firma fue borrada y el PDF se actualizó. El link quedó rehabilitado por si esa persona debe volver a firmar.<% } %>
       <% if (ok === 'firmante-eliminado') { %>El firmante (y su firma, si existía) fue eliminado por completo de la carátula y su link quedó desactivado.<% } %>
       <% if (ok === 'firmas-vaciadas') { %>Se borraron todas las firmas y firmantes de este candidato. La carátula volvió a quedar editable.<% } %>
@@ -180,19 +180,20 @@
       <section class="card">
         <div class="card__head">
           <div>
-            <h2>Resumen del candidato</h2>
-            <p>Va como anexo de la carátula GSB. Se puede regenerar o editar antes de firmar.</p>
+            <h2>Resumen del candidato (opcional)</h2>
+            <p>Solo si cargás texto acá se anexa la hoja «Anexo · Resumen del candidato» al PDF. Si queda vacío, esa hoja se omite automáticamente.</p>
           </div>
           <div class="card__actions">
             <span class="pill pill--plain pill--signed" title="Proveedor de IA configurado"><%= aiProvider %></span>
           </div>
         </div>
         <div class="card__body summary-editor" data-summary-editor data-candidate-id="<%= candidate.id %>">
-          <textarea class="textarea" data-summary-input rows="12" maxlength="8000" aria-label="Resumen del candidato"><%= candidate.summary_text || '' %></textarea>
+          <textarea class="textarea" data-summary-input rows="8" maxlength="8000" placeholder="Dejá este campo vacío si no querés incluir la hoja Anexo · Resumen del candidato en el PDF." aria-label="Resumen del candidato"><%= candidate.summary_text || '' %></textarea>
           <div class="summary-editor__bar">
             <button class="btn btn--soft btn--sm" type="button" data-summary-generate>Generar con IA</button>
             <button class="btn btn--ghost btn--sm" type="button" data-summary-toggle>Ver vista previa</button>
-            <span class="tiny" data-summary-status>Cambios sin guardar</span>
+            <button class="btn btn--ghost btn--sm" type="button" data-summary-clear>Vaciar resumen (sin Anexo)</button>
+            <span class="tiny" data-summary-status><%= (candidate.summary_text && candidate.summary_text.trim()) ? 'Resumen activo (se incluye hoja Anexo)' : 'Sin resumen (no genera hoja Anexo)' %></span>
             <button class="btn btn--sm" type="button" data-summary-save style="margin-left:auto">Guardar resumen</button>
           </div>
           <div class="summary-preview" data-summary-preview hidden><%= summaryHtml(candidate.summary_text) %></div>
@@ -214,12 +215,12 @@
         </div>
       </section>
 
-      <!-- Seguimiento Valor Agregado 30 / 60 / 90 días (Observación 14) -->
+      <!-- Seguimiento Valor Agregado 90 y 180 días (Ajuste 04) -->
       <section class="card">
         <div class="card__head">
           <div>
-            <h2>Seguimiento de Valor Agregado (30 / 60 / 90 días)</h2>
-            <p>Conserva la proyección inicial en USD de la carátula para compararla con los resultados reales post-ingreso.</p>
+            <h2>Seguimiento de Valor Agregado (90 y 180 días)</h2>
+            <p>Conserva la proyección inicial en USD de la carátula para compararla con los resultados reales a los 90 y 180 días.</p>
           </div>
           <div class="card__actions">
             <span class="pill pill--plain"><%= gsb.va && gsb.va.computed_usd ? `Base: USD ${gsb.va.computed_usd}/mes` : 'Sin proyección USD' %></span>
@@ -228,31 +229,26 @@
         <div class="card__body">
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12.5px">
             <strong>Proyección inicial conservada:</strong>
-            <span><%= gsb.va_display || (typeof vaFollowup !== 'undefined' && vaFollowup.initial_summary_snapshot) || 'Completá el bloque Valor Agregado Esperado en la carátula.' %></span>
+            <span><%= gsb.va_display || (typeof vaFollowup !== 'undefined' && vaFollowup.initial_summary_snapshot) || 'Se completa en la carátula o por el Líder directo al firmar.' %></span>
           </div>
           <% const vf = (typeof vaFollowup !== 'undefined' && vaFollowup) ? vaFollowup : {}; %>
           <form method="post" action="/admin/candidatos/<%= candidate.id %>/va-seguimiento">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-            <div class="form-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));gap:10px">
-              <div class="field">
-                <label>30 días · USD/mes real</label>
-                <input class="input" name="d30_usd" value="<%= vf.d30_usd || '' %>" placeholder="Ej.: USD 750">
-                <input class="input" name="d30_note" value="<%= vf.d30_note || '' %>" placeholder="Evidencia / resultado real a 30 días" style="margin-top:6px;font-size:12px">
-              </div>
-              <div class="field">
-                <label>60 días · USD/mes real</label>
-                <input class="input" name="d60_usd" value="<%= vf.d60_usd || '' %>" placeholder="Ej.: USD 950">
-                <input class="input" name="d60_note" value="<%= vf.d60_note || '' %>" placeholder="Evidencia / resultado real a 60 días" style="margin-top:6px;font-size:12px">
-              </div>
+            <div class="form-grid" style="grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px">
               <div class="field">
                 <label>90 días · USD/mes real</label>
-                <input class="input" name="d90_usd" value="<%= vf.d90_usd || '' %>" placeholder="Ej.: USD 1200">
+                <input class="input" name="d90_usd" value="<%= vf.d90_usd || '' %>" placeholder="Ej.: USD 950">
                 <input class="input" name="d90_note" value="<%= vf.d90_note || '' %>" placeholder="Evidencia / resultado real a 90 días" style="margin-top:6px;font-size:12px">
+              </div>
+              <div class="field">
+                <label>180 días · USD/mes real</label>
+                <input class="input" name="d180_usd" value="<%= vf.d180_usd || '' %>" placeholder="Ej.: USD 1200">
+                <input class="input" name="d180_note" value="<%= vf.d180_note || '' %>" placeholder="Evidencia / resultado real a 180 días" style="margin-top:6px;font-size:12px">
               </div>
             </div>
             <div class="summary-editor__bar" style="margin-top:10px">
-              <span class="hint"><% if (vf.updated_at) { %>Última actualización: <%= formatDateTime(vf.updated_at) %><% } else { %>Registrá el seguimiento real en cada hito para contrastar contra la proyección inicial.<% } %></span>
-              <button class="btn btn--soft btn--sm" type="submit" style="margin-left:auto">Guardar seguimiento 30/60/90</button>
+              <span class="hint"><% if (vf.updated_at) { %>Última actualización: <%= formatDateTime(vf.updated_at) %><% } else { %>Registrá el seguimiento real a los 90 y 180 días para contrastar contra la proyección inicial.<% } %></span>
+              <button class="btn btn--soft btn--sm" type="submit" style="margin-left:auto">Guardar seguimiento 90 y 180 días</button>
             </div>
           </form>
         </div>

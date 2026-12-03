@@ -244,7 +244,7 @@
       (modality === 'genera' || (freed_level && Number(hours_saved) > 0)),
     );
     const summary = valid
-      ? `Proyección inicial: USD ${usd.toLocaleString('es-AR')}/mes (${expected_result})`
+      ? `USD ${usd.toLocaleString('es-AR')}/mes — ${expected_result}`
       : '';
     return {
       modality,
@@ -268,9 +268,13 @@
     const genWrap = document.getElementById('s-va-genera-wrap');
     const lvlWrap = document.getElementById('s-va-level-wrap');
     const hrsWrap = document.getElementById('s-va-hours-wrap');
+    const sameAlert = document.getElementById('s-va-same-level-alert');
     if (genWrap) genWrap.style.display = v.modality === 'genera' ? '' : 'none';
     if (lvlWrap) lvlWrap.style.display = v.modality === 'apoya' ? '' : 'none';
     if (hrsWrap) hrsWrap.style.display = v.modality === 'apoya' ? '' : 'none';
+    if (sameAlert) {
+      sameAlert.style.display = (v.modality === 'apoya' && v.freed_level && cfg.hiredLevel && v.freed_level === cfg.hiredLevel) ? '' : 'none';
+    }
 
     if (vaPreviewEl) {
       vaPreviewEl.textContent = v.valid

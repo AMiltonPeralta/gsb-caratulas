@@ -11,11 +11,12 @@ import {
   coverView,
   formatMoney,
   matchSignatureBlocks,
+  scopeLabel,
 } from './gsb.js';
 import { extractDocxTextFromBuffer } from './ai.js';
 
 const A4 = [595.28, 841.89];
-const MARGIN = 28;
+const MARGIN = 26;
 const CONTENT_W = A4[0] - MARGIN * 2;
 
 const RED = rgb(200 / 255, 16 / 255, 46 / 255);
@@ -151,44 +152,44 @@ function drawCoverHeader(layout) {
 
   page.drawText(sanitize(GSB_COMPANY), {
     x: MARGIN,
-    y: top - 40,
-    size: 20,
+    y: top - 32,
+    size: 18,
     font: bold,
     color: RED,
   });
   page.drawText(sanitize(GSB_COMPANY_SUB.toUpperCase()), {
     x: MARGIN,
-    y: top - 52,
-    size: 6.2,
+    y: top - 42,
+    size: 5.9,
     font,
     color: MUTED,
   });
 
   const title = sanitize(GSB_DOC_TITLE.toUpperCase());
-  const titleSize = 13;
+  const titleSize = 11.8;
   page.drawText(title, {
     x: A4[0] - MARGIN - bold.widthOfTextAtSize(title, titleSize),
-    y: top - 38,
+    y: top - 31,
     size: titleSize,
     font: bold,
     color: INK,
   });
   const sub = sanitize(GSB_DOC_SUB);
   page.drawText(sub, {
-    x: A4[0] - MARGIN - font.widthOfTextAtSize(sub, 6.8),
-    y: top - 50,
-    size: 6.8,
+    x: A4[0] - MARGIN - font.widthOfTextAtSize(sub, 6.4),
+    y: top - 41,
+    size: 6.4,
     font,
     color: MUTED,
   });
 
   page.drawLine({
-    start: { x: MARGIN, y: top - 64 },
-    end: { x: A4[0] - MARGIN, y: top - 64 },
-    thickness: 2.4,
+    start: { x: MARGIN, y: top - 49 },
+    end: { x: A4[0] - MARGIN, y: top - 49 },
+    thickness: 2.0,
     color: RED,
   });
-  layout.y = top - 76;
+  layout.y = top - 56;
 }
 
 /** Franja roja de rechazo: deja el motivo y el autor dentro del documento. */
@@ -230,8 +231,8 @@ function drawRejectionBanner(layout, candidate) {
 }
 
 function section(layout, num, title, height, drawBody) {
-  layout.ensure(height + 6);
-  const { page, font, bold } = layout;
+  layout.ensure(height + 4);
+  const { page, bold } = layout;
   const top = layout.y;
   const width = CONTENT_W;
 
@@ -244,51 +245,51 @@ function section(layout, num, title, height, drawBody) {
     borderColor: LINE,
     borderWidth: 0.7,
   });
-  page.drawRectangle({ x: MARGIN, y: top - 20, width, height: 20, color: RED });
+  page.drawRectangle({ x: MARGIN, y: top - 16, width, height: 16, color: RED });
 
-  page.drawCircle({ x: MARGIN + 13, y: top - 10, size: 5.6, color: WHITE });
+  page.drawCircle({ x: MARGIN + 11.5, y: top - 8, size: 4.8, color: WHITE });
   page.drawText(String(num), {
-    x: MARGIN + (num > 9 ? 9.4 : 11.4),
-    y: top - 12.6,
-    size: 7.4,
+    x: MARGIN + (num > 9 ? 8.3 : 10.1),
+    y: top - 10.4,
+    size: 6.8,
     font: bold,
     color: RED,
   });
   page.drawText(sanitize(title.toUpperCase()), {
-    x: MARGIN + 24,
-    y: top - 13.4,
-    size: 8.3,
+    x: MARGIN + 21,
+    y: top - 11,
+    size: 7.7,
     font: bold,
     color: WHITE,
   });
 
-  drawBody({ page, x: MARGIN + 9, y: top - 28, w: width - 18, top, height });
-  layout.y = top - height - 7;
+  drawBody({ page, x: MARGIN + 8, y: top - 22.5, w: width - 16, top, height });
+  layout.y = top - height - 4.5;
 }
 
 function drawField(page, { x, y, w, label, value, accent = false }) {
   const { font, bold } = page;
-  page.drawText(fit(label.toUpperCase(), bold, 5.2, w), {
+  page.drawText(fit(label.toUpperCase(), bold, 5.0, w), {
     x,
     y,
-    size: 5.2,
+    size: 5.0,
     font: bold,
     color: MUTED,
   });
   page.drawRectangle({
     x,
-    y: y - 15,
+    y: y - 13.5,
     width: w,
-    height: 11.5,
+    height: 11,
     color: accent ? RED_SOFT : FIELD_BG,
     borderColor: rgb(0.93, 0.93, 0.93),
     borderWidth: 0.4,
   });
-  const display = value ? fit(value, font, 7.6, w - 6) : '—';
+  const display = value ? fit(value, font, 7.2, w - 6) : '—';
   page.drawText(display, {
     x: x + 3,
-    y: y - 12.4,
-    size: 7.6,
+    y: y - 11.1,
+    size: 7.2,
     font,
     color: value ? (accent ? RED : INK) : EMPTY,
   });
@@ -332,14 +333,14 @@ function drawToggle(page, { x, y, width, label, on }) {
 
 /** Campo de opciones fijas (NO / SI) con la elegida resaltada. */
 function drawChoice(page, { x, y, w, label, value, options = ['NO', 'SI'] }) {
-  page.drawText(fit(label.toUpperCase(), page.bold, 5.2, w), {
+  page.drawText(fit(label.toUpperCase(), page.bold, 5.0, w), {
     x,
     y,
-    size: 5.2,
+    size: 5.0,
     font: page.bold,
     color: MUTED,
   });
-  const gap = 4;
+  const gap = 3;
   const boxW = (w - gap * (options.length - 1)) / options.length;
   const selected = oneLine(value).toUpperCase();
   options.forEach((option, index) => {
@@ -347,18 +348,18 @@ function drawChoice(page, { x, y, w, label, value, options = ['NO', 'SI'] }) {
     const on = selected === option;
     page.drawRectangle({
       x: bx,
-      y: y - 15,
+      y: y - 13.5,
       width: boxW,
-      height: 11.5,
+      height: 11,
       color: on ? RED : FIELD_BG,
       borderColor: on ? RED : rgb(0.81, 0.83, 0.85),
       borderWidth: 0.6,
     });
     const text = sanitize(option);
     page.drawText(text, {
-      x: bx + (boxW - page.bold.widthOfTextAtSize(text, 6.6)) / 2,
-      y: y - 12.4,
-      size: 6.6,
+      x: bx + (boxW - page.bold.widthOfTextAtSize(text, 6.2)) / 2,
+      y: y - 11.0,
+      size: 6.2,
       font: page.bold,
       color: on ? WHITE : MUTED,
     });
@@ -376,25 +377,25 @@ function drawSignatureBlock(page, { x, y, w, h, role, request, image, highlight 
     borderColor: highlight ? RED : LINE,
     borderWidth: highlight ? 1.2 : 0.7,
   });
-  page.drawText(fit(role.toUpperCase(), bold, 6.6, w - 10), {
+  page.drawText(fit(role.toUpperCase(), bold, 6.1, w - 10), {
     x: x + 5,
-    y: y - 11,
-    size: 6.6,
+    y: y - 9.5,
+    size: 6.1,
     font: bold,
     color: INK,
   });
   page.drawLine({
-    start: { x: x + 5, y: y - 15 },
-    end: { x: x + w - 5, y: y - 15 },
-    thickness: 1.4,
+    start: { x: x + 5, y: y - 12.5 },
+    end: { x: x + w - 5, y: y - 12.5 },
+    thickness: 1.2,
     color: RED,
   });
 
   if (request) {
-    page.drawText(fit(request.signer?.name || '', font, 6.8, w - 10), {
+    page.drawText(fit(request.signer?.name || '', font, 6.6, w - 10), {
       x: x + 5,
-      y: y - 25,
-      size: 6.8,
+      y: y - 21,
+      size: 6.6,
       font,
       color: INK,
     });
@@ -402,36 +403,30 @@ function drawSignatureBlock(page, { x, y, w, h, role, request, image, highlight 
     if (request.signature) {
       if (image) {
         const maxW = w - 14;
-        const maxH = 22;
+        const maxH = 19;
         const scale = Math.min(maxW / image.width, maxH / image.height);
         page.drawImage(image, {
           x: x + (w - image.width * scale) / 2,
-          y: y - 53,
+          y: y - 42,
           width: image.width * scale,
           height: image.height * scale,
         });
       }
       const dniVal = request.signature.dni || request.signer?.dni;
-      if (dniVal) {
-        page.drawText(`DNI ${sanitize(dniVal)}`, {
-          x: x + 5,
-          y: y - h + 19,
-          size: 5.2,
-          font: bold,
-          color: INK,
-        });
-      }
-      page.drawText(`Firmado ${sanitize(formatDateTime(request.signature.signed_at))}`, {
+      const signedLine = dniVal
+        ? `Firmado ${sanitize(formatDateTime(request.signature.signed_at))} · DNI ${sanitize(dniVal)}`
+        : `Firmado ${sanitize(formatDateTime(request.signature.signed_at))}`;
+      page.drawText(fit(signedLine, font, 4.9, w - 10), {
         x: x + 5,
-        y: y - h + 12,
-        size: 5.1,
+        y: y - h + 10.5,
+        size: 4.9,
         font,
         color: MUTED,
       });
       page.drawText(`SHA-256 ${shortHash(request.signature.signature_hash || request.signature.document_hash)}`, {
         x: x + 5,
-        y: y - h + 5.5,
-        size: 4.8,
+        y: y - h + 4.5,
+        size: 4.6,
         font,
         color: MUTED,
       });
@@ -446,40 +441,22 @@ function drawSignatureBlock(page, { x, y, w, h, role, request, image, highlight 
               : 'Pendiente de firma';
       page.drawRectangle({
         x: x + 5,
-        y: y - h + 18,
+        y: y - h + 8,
         width: w - 10,
-        height: 22,
+        height: 20,
         color: highlight ? RED_SOFT : rgb(0.985, 0.985, 0.99),
         borderColor: highlight ? RED : HAIR,
         borderWidth: 0.5,
         borderDashArray: [2, 2],
       });
-      page.drawText(fit(label, bold, 6, w - 16), {
+      page.drawText(fit(label, bold, 5.8, w - 16), {
         x: x + 8,
-        y: y - h + 27,
-        size: 6,
+        y: y - h + 16,
+        size: 5.8,
         font: bold,
         color: highlight ? RED : MUTED,
       });
     }
-  } else {
-    page.drawRectangle({
-      x: x + 5,
-      y: y - h + 18,
-      width: w - 10,
-      height: 22,
-      color: rgb(0.985, 0.985, 0.99),
-      borderColor: HAIR,
-      borderWidth: 0.5,
-      borderDashArray: [2, 2],
-    });
-    page.drawText('Sin asignar', {
-      x: x + 8,
-      y: y - h + 27,
-      size: 6,
-      font,
-      color: EMPTY,
-    });
   }
 }
 
@@ -537,13 +514,12 @@ async function embedSignatures(pdf, requests) {
 }
 
 function drawSection1(layout, candidate, gsb, photo) {
-  section(layout, 1, 'Datos del postulante', 188, ({ page, x, y, w }) => {
-    // Foto del ingreso
-    const photoW = 92;
-    const photoH = 136;
+  section(layout, 1, 'Datos del postulante', 148, ({ page, x, y, w }) => {
+    const photoW = 86;
+    const photoH = 118;
     page.drawRectangle({
       x,
-      y: y - photoH + 6,
+      y: y - photoH + 4,
       width: photoW,
       height: photoH,
       color: FIELD_BG,
@@ -554,24 +530,24 @@ function drawSection1(layout, candidate, gsb, photo) {
       const scale = Math.min((photoW - 4) / photo.width, (photoH - 4) / photo.height);
       page.drawImage(photo, {
         x: x + (photoW - photo.width * scale) / 2,
-        y: y - photoH + 6 + (photoH - photo.height * scale) / 2,
+        y: y - photoH + 4 + (photoH - photo.height * scale) / 2,
         width: photo.width * scale,
         height: photo.height * scale,
       });
     } else {
       const label = 'FOTO DEL INGRESO';
       page.drawText(label, {
-        x: x + (photoW - page.bold.widthOfTextAtSize(label, 5.2)) / 2,
+        x: x + (photoW - page.bold.widthOfTextAtSize(label, 5.0)) / 2,
         y: y - photoH / 2 + 2,
-        size: 5.2,
+        size: 5.0,
         font: page.bold,
         color: EMPTY,
       });
     }
 
-    const fx = x + photoW + 12;
-    const fw = w - photoW - 12;
-    const gap = 8;
+    const fx = x + photoW + 10;
+    const fw = w - photoW - 10;
+    const gap = 7;
     const colW = (fw - gap) / 2;
     const rows = [
       [['Postulante (apellido, nombre)', gsb.full_name, 'full']],
@@ -613,67 +589,67 @@ function drawSection1(layout, candidate, gsb, photo) {
           });
         });
       }
-      rowY -= 21.5;
+      rowY -= 17.8;
     }
   });
 }
 
 function drawSection2(layout, gsb) {
-  section(layout, 2, 'Fuentes de reclutamiento', 112, ({ page, x, y, w }) => {
-    const leftW = w * 0.58;
+  section(layout, 2, 'Fuentes de reclutamiento', 80, ({ page, x, y, w }) => {
+    const leftW = w * 0.59;
     const colW = (leftW - 10) / 2;
     GSB_SOURCES.forEach((source, index) => {
       const col = index % 2;
       const row = Math.floor(index / 2);
       const cx = x + col * (colW + 10);
-      const cy = y - row * 14.5;
+      const cy = y - row * 12;
       drawCheck(page, cx, cy - 1, (gsb.sources || []).includes(source));
-      page.drawText(fit(source, page.font, 6.4, colW - 12), {
+      page.drawText(fit(source, page.font, 6.1, colW - 12), {
         x: cx + 10,
         y: cy,
-        size: 6.4,
+        size: 6.1,
         font: page.font,
         color: INK,
       });
     });
 
-    const rx = x + leftW + 14;
-    const rw = w - leftW - 14;
+    const rx = x + leftW + 12;
+    const rw = w - leftW - 12;
     page.drawText('TIPO DE PUESTO', {
       x: rx,
       y,
-      size: 5.2,
+      size: 5.0,
       font: page.bold,
       color: MUTED,
     });
     const toggleW = (rw - 6) / 2;
-    drawToggle(page, { x: rx, y: y - 20, width: toggleW, label: 'Puesto nuevo', on: gsb.position_type === 'nuevo' });
+    drawToggle(page, { x: rx, y: y - 18, width: toggleW, label: 'Puesto nuevo', on: gsb.position_type === 'nuevo' });
     drawToggle(page, {
       x: rx + toggleW + 6,
-      y: y - 20,
+      y: y - 18,
       width: toggleW,
       label: 'Reemplazo',
       on: gsb.position_type === 'reemplazo',
     });
 
     if (gsb.position_type === 'reemplazo' && gsb.replaces_name) {
-      drawField(page, { x: rx, y: y - 40, w: rw, label: 'Reemplaza a (apellido, nombre)', value: gsb.replaces_name });
+      drawField(page, { x: rx, y: y - 34, w: rw, label: 'Reemplaza a (apellido, nombre)', value: gsb.replaces_name });
     }
   });
 }
 
 function drawSection3(layout, gsb) {
   const vaText = gsb.va_display || gsb.value_added || '—';
-  const vaLines = wrap(vaText, layout.bold, 6.8, CONTENT_W - 18 - 8).slice(0, 6);
-  const vaBoxH = Math.max(16, 6 + vaLines.length * 8.4);
+  const vaLines = wrap(vaText, layout.bold, 6.6, CONTENT_W - 16 - 8).slice(0, 4);
+  const vaBoxH = Math.max(13.5, 5 + vaLines.length * 7.8);
 
-  const obsAll = wrap(gsb.observations || '—', layout.font, 6.6, CONTENT_W - 18 - 6).slice(0, 8);
-  const extraObs = Math.max(0, obsAll.length - 2) * 7.6;
-  const totalH = 146 + vaBoxH + 10 + extraObs;
+  const obsAll = wrap(gsb.observations || '—', layout.font, 6.4, CONTENT_W - 16 - 6).slice(0, 4);
+  const obsBoxH = Math.max(13, 4 + obsAll.length * 7.4);
+  const totalH = 74 + vaBoxH + obsBoxH;
 
   section(layout, 3, 'Condiciones de contratación', totalH, ({ page, x, y, w }) => {
-    const gap = 8;
-    const colW = (w - gap * 2) / 3;
+    const gap = 6;
+    const colW = (w - gap * 3) / 4;
     const grossDisplay = gsb.is_pasante ? 'No aplica' : (gsb.gross_salary ? formatMoney(gsb.gross_salary) : '');
     const fields = [
       ['Categoría convenio', gsb.agreement_category],
@@ -686,12 +662,12 @@ function drawSection3(layout, gsb) {
       [gsb.is_pasante ? 'Asignación estímulo neta ($)' : 'Sueldo neto ($)', gsb.net_salary ? formatMoney(gsb.net_salary) : ''],
     ];
     fields.forEach((field, index) => {
-      const col = index % 3;
-      const row = Math.floor(index / 3);
+      const col = index % 4;
+      const row = Math.floor(index / 4);
       const box = {
         x: x + col * (colW + gap),
-        y: y - row * 22,
-        w: index === 7 ? colW * 2 + gap : colW,
+        y: y - row * 18,
+        w: colW,
         label: field[0],
         value: field[1],
       };
@@ -699,18 +675,18 @@ function drawSection3(layout, gsb) {
       else drawField(page, box);
     });
 
-    // Valor Agregado Esperado (Proyección Inicial en USD) en bloque ejecutivo completo
-    const vaY = y - 3 * 22;
-    page.drawText('VALOR AGREGADO ESPERADO · PROYECCIÓN INICIAL (NO RENTABILIDAD GENERADA)', {
+    // Ajuste 03: título sin duplicación "Proyección inicial:" dentro de la caja
+    const vaY = y - 2 * 18 - 1;
+    page.drawText('VALOR AGREGADO ESPERADO · PROYECCIÓN INICIAL', {
       x,
       y: vaY,
-      size: 5.2,
+      size: 5.0,
       font: page.bold,
       color: RED,
     });
     page.drawRectangle({
       x,
-      y: vaY - 4 - vaBoxH,
+      y: vaY - 3 - vaBoxH,
       width: w,
       height: vaBoxH,
       color: RED_SOFT,
@@ -720,20 +696,20 @@ function drawSection3(layout, gsb) {
     vaLines.forEach((line, idx) => {
       page.drawText(line, {
         x: x + 4,
-        y: vaY - 13 - idx * 8.4,
-        size: 7.0,
+        y: vaY - 10.5 - idx * 7.8,
+        size: 6.6,
         font: page.bold,
         color: gsb.va_display || gsb.value_added ? RED : EMPTY,
       });
     });
 
-    const obsY = vaY - 4 - vaBoxH - 8;
-    page.drawText('OBSERVACIONES', { x, y: obsY, size: 5.2, font: page.bold, color: MUTED });
+    const obsY = vaY - 3 - vaBoxH - 6;
+    page.drawText('OBSERVACIONES', { x, y: obsY, size: 5.0, font: page.bold, color: MUTED });
     page.drawRectangle({
       x,
-      y: obsY - 25 - extraObs,
+      y: obsY - 3 - obsBoxH,
       width: w,
-      height: 20 + extraObs,
+      height: obsBoxH,
       color: FIELD_BG,
       borderColor: rgb(0.93, 0.93, 0.93),
       borderWidth: 0.4,
@@ -741,8 +717,8 @@ function drawSection3(layout, gsb) {
     obsAll.forEach((line, index) => {
       page.drawText(line, {
         x: x + 3,
-        y: obsY - 11 - index * 7.6,
-        size: 6.6,
+        y: obsY - 10 - index * 7.4,
+        size: 6.4,
         font: page.font,
         color: gsb.observations ? INK : EMPTY,
       });
@@ -750,122 +726,100 @@ function drawSection3(layout, gsb) {
   });
 }
 
-function signatureLayout(requests) {
+function signatureBlocksFlat(requests) {
   const matched = matchSignatureBlocks(requests);
-  // E.12: Ocultar los bloques de firma "Sin asignar" para lograr una lectura ejecutiva limpia
-  const renderGroups = matched.groups
-    .map((group) => ({
-      label: group.label,
-      blocks: group.blocks.filter((b) => Boolean(b.request)),
-    }))
-    .filter((group) => group.blocks.length > 0);
-
-  if (matched.extras.length) {
-    renderGroups.push({
-      label: 'Otras firmas',
-      blocks: matched.extras.map((request) => ({
-        scope: request.signer?.scope || 'central',
-        role: request.signer?.role || 'Firma',
-        request,
-      })),
+  const flat = [];
+  for (const group of matched.groups) {
+    for (const b of group.blocks) {
+      if (!b.request) continue; // Ajuste 10: ocultar todos los bloques "Sin asignar"
+      const scopeTxt = scopeLabel(b.scope);
+      flat.push({
+        role: `${scopeTxt} · ${b.role}`,
+        request: b.request,
+      });
+    }
+  }
+  for (const request of matched.extras) {
+    const scopeTxt = scopeLabel(request.signer?.scope || 'central');
+    flat.push({
+      role: `${scopeTxt} · ${request.signer?.role || 'Firma'}`,
+      request,
     });
   }
-  return renderGroups;
+  return flat;
 }
 
 async function drawSection4(layout, requests, images, highlightId) {
-  const groups = signatureLayout(requests);
-  if (groups.length === 0) {
-    section(layout, 4, 'Aprobaciones y firmas', 52, ({ page, x, y }) => {
+  const blocks = signatureBlocksFlat(requests);
+  if (blocks.length === 0) {
+    section(layout, 4, 'Aprobaciones y firmas', 38, ({ page, x, y }) => {
       page.drawText(
         'Pendiente de asignación de firmantes por Selección & Desarrollo.',
-        { x, y: y - 8, size: 6.8, font: page.font, color: MUTED },
+        { x, y: y - 6, size: 6.5, font: page.font, color: MUTED },
       );
     });
     return;
   }
 
-  const blockH = 74;
-  const rowGap = 6;
-  const groupTitleH = 16;
-  const groupGap = 4;
-  const introH = 16;
-  const padding = 28;
-
-  const height =
-    padding +
-    introH +
-    groups.reduce(
-      (acc, group) => acc + groupTitleH + Math.ceil(group.blocks.length / 2) * (blockH + rowGap) + groupGap,
-      0,
-    );
+  const cols = 2;
+  const rowsCount = Math.ceil(blocks.length / cols);
+  const blockH = 56;
+  const rowGap = 4.5;
+  const introH = 10;
+  const padding = 24;
+  const height = padding + introH + rowsCount * blockH + Math.max(0, rowsCount - 1) * rowGap;
 
   section(layout, 4, 'Aprobaciones y firmas', height, ({ page, x, y, w }) => {
     page.drawText(
       'Cada aprobador firma electrónicamente en su bloque. La fecha, la hora y el código SHA-256 quedan registrados.',
-      { x, y, size: 5.8, font: page.font, color: MUTED },
+      { x, y, size: 5.5, font: page.font, color: MUTED },
     );
 
-    let cursor = y - introH;
-    for (const group of groups) {
-      const title = group.label.toUpperCase();
-      page.drawRectangle({ x, y: cursor - 12, width: w, height: 12, color: RED });
-      page.drawText(title, {
-        x: x + (w - page.bold.widthOfTextAtSize(title, 6.4)) / 2,
-        y: cursor - 9,
-        size: 6.4,
-        font: page.bold,
-        color: WHITE,
+    const cursor = y - introH;
+    const blockW = (w - 8) / cols;
+    blocks.forEach((block, index) => {
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      drawSignatureBlock(page, {
+        x: x + col * (blockW + 8),
+        y: cursor - row * (blockH + rowGap),
+        w: blockW,
+        h: blockH,
+        role: block.role,
+        request: block.request,
+        image: block.request ? images.get(block.request.id) : null,
+        highlight: Boolean(block.request && block.request.id === highlightId),
       });
-      cursor -= groupTitleH;
-
-      const cols = 2;
-      const blockW = (w - 8) / cols;
-      group.blocks.forEach((block, index) => {
-        const col = index % cols;
-        const row = Math.floor(index / cols);
-        drawSignatureBlock(page, {
-          x: x + col * (blockW + 8),
-          y: cursor - row * (blockH + rowGap),
-          w: blockW,
-          h: blockH,
-          role: block.role,
-          request: block.request,
-          image: block.request ? images.get(block.request.id) : null,
-          highlight: Boolean(block.request && block.request.id === highlightId),
-        });
-      });
-      cursor -= Math.ceil(group.blocks.length / cols) * (blockH + rowGap) + groupGap;
-    }
+    });
   });
 }
 
 function drawLegal(layout, template) {
   const { page, font, bold } = layout;
-  layout.ensure(70);
-  const y = layout.y;
-  const lines = wrap(template.legalText || '', font, 5.6, CONTENT_W);
-  let legalY = y - 4;
-  for (const line of lines.slice(0, 5)) {
-    page.drawText(line, { x: MARGIN, y: legalY, size: 5.6, font, color: MUTED });
-    legalY -= 7.4;
+  const lines = wrap(template.legalText || '', font, 5.1, CONTENT_W).slice(0, 4);
+  const needed = lines.length * 6.4 + 16;
+  layout.ensure(needed);
+  let legalY = layout.y - 2;
+  for (const line of lines) {
+    page.drawText(line, { x: MARGIN, y: legalY, size: 5.1, font, color: MUTED });
+    legalY -= 6.4;
   }
-  page.drawLine({ start: { x: MARGIN, y: legalY - 2 }, end: { x: A4[0] - MARGIN, y: legalY - 2 }, thickness: 0.5, color: LINE });
-  page.drawText(fit(template.footerNote || '', font, 5.6, CONTENT_W - 90), {
+  page.drawLine({ start: { x: MARGIN, y: legalY - 1 }, end: { x: A4[0] - MARGIN, y: legalY - 1 }, thickness: 0.5, color: LINE });
+  page.drawText(fit(template.footerNote || '', font, 5.2, CONTENT_W - 90), {
     x: MARGIN,
-    y: legalY - 12,
-    size: 5.6,
+    y: legalY - 9.5,
+    size: 5.2,
     font,
     color: MUTED,
   });
   page.drawText(`CAR-${String(layout.candidateId ?? 0).padStart(5, '0')}`, {
     x: A4[0] - MARGIN - 66,
-    y: legalY - 12,
-    size: 5.6,
+    y: legalY - 9.5,
+    size: 5.2,
     font: bold,
     color: MUTED,
   });
-  layout.y = legalY - 20;
+  layout.y = legalY - 14;
 }
 
 function drawAnexo(layout, candidate, template) {
@@ -985,18 +939,25 @@ function drawInterviewReport(layout, candidate) {
   const fitDisplay = String(f.fitNA) === 'true' && !f.fitResult ? 'N/A' : (f.fitResult || candidate.cultural_fit || (String(f.fitNA) === 'true' ? 'N/A' : '—'));
   const rawTestVal = f.testResult && String(f.testResult) !== '0' ? String(f.testResult) : (candidate.technical_test && candidate.technical_test !== 'N/A' ? candidate.technical_test : '');
   const testDisplay = String(f.testNA) === 'true' ? 'N/A' : (rawTestVal ? (rawTestVal.includes('%') || rawTestVal.includes('/') ? rawTestVal : `${rawTestVal}%`) : '—');
-  const funcVal = (f.function && f.function !== 'Otra / Especificar') ? f.function : (candidate.job_function || candidate.position || '—');
+  const candFunc = (candidate.job_function && candidate.job_function !== 'A definir')
+    ? candidate.job_function
+    : (candidate.position && candidate.position !== 'A definir' ? candidate.position : '');
+  const funcVal = (f.function && f.function !== 'Otra / Especificar') ? f.function : (candFunc || '—');
   const careerVal = [f.career || f.educationDetail || candidate.academic_degree, f.education].filter(Boolean).join(' · ') || '—';
+  const gsbInfo = coverView(candidate);
+  const rawSrc = f.source || gsbInfo.sources?.[0] || '';
+  const sourceVal = (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(rawSrc) ? 'INSTITUTOS EDUCATIVOS' : rawSrc) || '—';
 
-  const childrenVal = f.childrenHas === 'SI'
+  const rawCh = String(f.childrenHas || f.children || '').trim();
+  const childrenVal = /^si$|^sí$/i.test(rawCh)
     ? `SI${f.childrenDetail ? ` (${f.childrenDetail})` : ''}`
-    : (f.childrenHas || f.children || '');
+    : (/^no$/i.test(rawCh) ? 'NO' : (rawCh ? `SI (${rawCh})` : ''));
 
   // Cabecera de datos
   const idRows = [
     [['Candidato', f.name || candidate.full_name], ['Empresa', f.company || 'Grúas San Blas'], ['Función', funcVal]],
     [['Sucursal', f.branch || candidate.branch || '—'], ['Sector / Área', `${f.sector || candidate.sector || '—'} · ${f.area || candidate.area || '—'}`], ['Fecha/Hora', `${f.date || '—'} ${f.time || ''}`]],
-    [['Entrevistador', f.interviewer || '—'], ['Fuente', (/^pasant[ií]a$|^pasante$/i.test(f.source || '') ? 'Institutos Educativos' : f.source) || '—'], ['Formación académica', careerVal]],
+    [['Entrevistador', f.interviewer || '—'], ['Fuente', sourceVal], ['Formación académica', careerVal]],
     [['Transporte / Traslado', `${f.transport || '—'} (${f.commute || '—'})`], ['Pretensión / Disp.', `${f.salary || '—'} · ${f.availability || '—'}`], ['Fit Cultural / Técnica', `${fitDisplay} · ${testDisplay}`]],
   ];
 
@@ -1011,7 +972,7 @@ function drawInterviewReport(layout, candidate) {
 
   const colW = (CONTENT_W - 16) / 3;
   for (const row of idRows) {
-    layout.ensure(26);
+    layout.ensure(22);
     row.forEach((item, idx) => {
       drawField(layout.page, {
         x: MARGIN + idx * (colW + 8),
@@ -1021,50 +982,54 @@ function drawInterviewReport(layout, candidate) {
         value: item[1],
       });
     });
-    layout.y -= 24;
+    layout.y -= 19.5;
   }
 
-  // Perfil general y ajuste técnico (Observación 21: results eliminado; Observación 23: Perfil general)
-  layout.ensure(24);
-  layout.y -= 4;
+  // Perfil general y ajuste técnico (Ajustes 07 y 08: PERFIL GENERAL, sin Resultados obtenidos)
+  layout.ensure(22);
+  layout.y -= 3;
   layout.page.drawText('PERFIL GENERAL Y AJUSTE TÉCNICO', { x: MARGIN, y: layout.y, size: 7.4, font: bold, color: RED });
   layout.y -= 11;
 
   const techItems = [
-    ['Perfil general', f.requirements],
+    ['PERFIL GENERAL', f.requirements],
     ['Conocimientos técnicos', f.technical],
     ['Aclaraciones', f.clarifications],
   ].filter((i) => i[1] && String(i[1]).trim());
 
-  for (const item of techItems) {
-    const textLines = wrap(`${item[0]}: ${item[1]}`, font, 7.3, CONTENT_W);
+  for (const [label, body] of techItems) {
+    const textLines = wrap(`${label}: ${String(body).trim()}`, font, 7.3, CONTENT_W);
     for (const tl of textLines) {
       layout.ensure(12);
       layout.page.drawText(tl, { x: MARGIN, y: layout.y, size: 7.3, font, color: INK });
-      layout.y -= 9.8;
+      layout.y -= 9.6;
     }
-    layout.y -= 1.5;
+    layout.y -= 2;
   }
 
-  // Competencias evaluadas
-  layout.ensure(28);
-  layout.y -= 4;
+  // Competencias evaluadas (Ajuste 08: ocultar cualquier competencia sin observaciones cargadas)
+  layout.ensure(26);
+  layout.y -= 3;
   layout.page.drawText('COMPETENCIAS EVALUADAS', { x: MARGIN, y: layout.y, size: 7.4, font: bold, color: RED });
   layout.y -= 12;
 
   const compEntries = Object.entries(comps).filter(
-    ([_, c]) => c && ((c.answer && String(c.answer).trim()) || (c.grade && c.grade !== 'PV')),
+    ([_, c]) => Boolean(c && c.answer && String(c.answer).trim()),
   );
   if (compEntries.length) {
     for (const [k, c] of compEntries) {
       const g = c.grade || 'PV';
       const compTitle = COMP_NAMES[k] ? `${k} · ${COMP_NAMES[k]}` : k;
       const headerText = sanitize(`${compTitle}  —  Grado: ${g}`);
-      const rawAns = c.answer && String(c.answer).trim() ? String(c.answer).trim() : 'Competencia evaluada en entrevista.';
-      const ansLines = wrap(rawAns, font, 7.2, CONTENT_W - 14).slice(0, 16);
-      const blockH = 12 + ansLines.length * 9.5 + 5;
+      const rawAns = String(c.answer).trim();
+      const ansLines = wrap(rawAns, font, 7.2, CONTENT_W - 14);
+      const blockH = 12 + ansLines.length * 9.4 + 5;
 
-      layout.ensure(blockH + 4);
+      layout.ensure(Math.min(blockH + 4, 140));
+      if (layout.y - blockH < MARGIN) {
+        layout.newPage();
+        layout.runningHeader();
+      }
       layout.page.drawRectangle({
         x: MARGIN,
         y: layout.y - blockH + 7,
@@ -1090,7 +1055,7 @@ function drawInterviewReport(layout, candidate) {
       ansLines.forEach((line, idx) => {
         layout.page.drawText(line, {
           x: MARGIN + 7,
-          y: layout.y - 12 - idx * 9.5,
+          y: layout.y - 12 - idx * 9.4,
           size: 7.2,
           font,
           color: MUTED,
@@ -1099,13 +1064,13 @@ function drawInterviewReport(layout, candidate) {
       layout.y -= blockH + 4;
     }
   } else {
-    layout.page.drawText('Sin competencias registradas en el informe.', { x: MARGIN, y: layout.y, size: 7.2, font, color: MUTED });
+    layout.page.drawText('Sin competencias con observaciones registradas.', { x: MARGIN, y: layout.y, size: 7.2, font, color: MUTED });
     layout.y -= 12;
   }
 
-  // Síntesis y resultado final
-  layout.ensure(36);
-  layout.y -= 4;
+  // Síntesis y resultado final (Ajuste 07: sin Autonomía ni Conclusión; Ajuste 09: crecimiento dinámico completo sin truncar)
+  layout.ensure(34);
+  layout.y -= 3;
   layout.page.drawText('SÍNTESIS Y DECISIÓN', { x: MARGIN, y: layout.y, size: 7.4, font: bold, color: RED });
   layout.y -= 11;
 
@@ -1113,28 +1078,31 @@ function drawInterviewReport(layout, candidate) {
     ['Fortalezas', f.strengths],
     ['Oportunidades de mejora', f.risks],
     ['Mentalidad digital / IA', f.digital],
-    ['Autonomía / productividad', f.autonomy],
   ].filter((i) => i[1] && String(i[1]).trim());
 
   for (const [label, textVal] of synthItems) {
-    const lines = wrap(`${label}: ${textVal}`, font, 7.2, CONTENT_W);
+    layout.ensure(22);
+    layout.page.drawText(sanitize(`${label.toUpperCase()}:`), {
+      x: MARGIN,
+      y: layout.y,
+      size: 6.8,
+      font: bold,
+      color: INK,
+    });
+    layout.y -= 9.2;
+    const lines = wrap(String(textVal).trim(), font, 7.3, CONTENT_W);
     for (const line of lines) {
-      layout.ensure(12);
-      layout.page.drawText(line, { x: MARGIN, y: layout.y, size: 7.2, font, color: INK });
-      layout.y -= 9.6;
+      layout.ensure(11);
+      layout.page.drawText(line, { x: MARGIN, y: layout.y, size: 7.3, font, color: INK });
+      layout.y -= 9.5;
     }
-    layout.y -= 1.5;
+    layout.y -= 3;
   }
 
-  const conclusionLines = wrap(
-    `Resultado: ${f.decision || 'Pendiente'}  ·  ${f.conclusion || 'Sin conclusión registrada.'}`,
-    bold,
-    7.4,
-    CONTENT_W - 16,
-  );
-  const resBoxH = 10 + conclusionLines.length * 10;
+  const decisionText = sanitize(`Resultado: ${f.decision || 'Pendiente de definir'}`);
+  const resBoxH = 20;
   layout.ensure(resBoxH + 8);
-  layout.y -= 4;
+  layout.y -= 2;
   layout.page.drawRectangle({
     x: MARGIN,
     y: layout.y - resBoxH,
@@ -1144,14 +1112,12 @@ function drawInterviewReport(layout, candidate) {
     borderColor: LINE,
     borderWidth: 0.8,
   });
-  conclusionLines.forEach((line, idx) => {
-    layout.page.drawText(line, {
-      x: MARGIN + 8,
-      y: layout.y - 12 - idx * 10,
-      size: 7.4,
-      font: idx === 0 ? bold : font,
-      color: INK,
-    });
+  layout.page.drawText(decisionText, {
+    x: MARGIN + 8,
+    y: layout.y - 13,
+    size: 7.6,
+    font: bold,
+    color: INK,
   });
   layout.y -= resBoxH + 8;
 }
@@ -1285,8 +1251,9 @@ export async function buildCaratulaPdf({ candidate, requests, template = config.
   // 3. INFORME DE ENTREVISTA (Modelo de talento GSB)
   drawInterviewReport(layout, candidate);
 
-  // 4. ANEXO RESUMEN (E.12: solo se renderiza si summary_text tiene contenido real)
-  if (String(candidate.summary_text || '').trim()) {
+  // 4. ANEXO RESUMEN (Ajuste 10: no generar hoja Anexo cuando no exista resumen cargado)
+  const hasLoadedSummary = Boolean(String(candidate.summary_text || '').trim()) && candidate.summary_source !== 'mock';
+  if (hasLoadedSummary) {
     drawAnexo(layout, candidate, template);
   }
 

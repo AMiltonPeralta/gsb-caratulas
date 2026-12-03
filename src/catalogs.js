@@ -233,21 +233,37 @@ export const DEFAULT_NOMINA = {
     'TÉCNICO',
     'VENTAS',
   ],
-  national_managers: [
-    'TRUSSI CÉSAR',
-    'COHEN YOHA',
-  ],
-  branch_managers: [
-    'QUARGNENTI SANTIAGO',
-    'TRUSSI CÉSAR',
-  ],
-  direct_leaders: [
-    'SANTIN GABRIELA',
-    'QUARGNENTI SANTIAGO',
-    'TRUSSI CÉSAR',
+  active_personnel: [
     'COHEN YOHA',
     'FRANZONI CATA',
     'PALMIERI STEFI',
+    'QUARGNENTI SANTIAGO',
+    'SANTIN GABRIELA',
+    'TRUSSI CÉSAR',
+  ],
+  national_managers: [
+    'COHEN YOHA',
+    'FRANZONI CATA',
+    'PALMIERI STEFI',
+    'QUARGNENTI SANTIAGO',
+    'SANTIN GABRIELA',
+    'TRUSSI CÉSAR',
+  ],
+  branch_managers: [
+    'COHEN YOHA',
+    'FRANZONI CATA',
+    'PALMIERI STEFI',
+    'QUARGNENTI SANTIAGO',
+    'SANTIN GABRIELA',
+    'TRUSSI CÉSAR',
+  ],
+  direct_leaders: [
+    'COHEN YOHA',
+    'FRANZONI CATA',
+    'PALMIERI STEFI',
+    'QUARGNENTI SANTIAGO',
+    'SANTIN GABRIELA',
+    'TRUSSI CÉSAR',
   ],
 };
 
@@ -337,27 +353,43 @@ export function getVaConfig() {
   return { usd_rate: usdRate, levels };
 }
 
-/** Devuelve la nómina vigente sin duplicados (combinando base + configuración + nombres reales cargados). */
+/** Devuelve la nómina vigente completa sin duplicados (combinando nómina activa + parámetros + responsables reales). */
 export function getNomina() {
   const saved = getSetting('nomina', {});
-  let dbNational = [];
-  let dbBranch = [];
-  let dbLeaders = [];
+  const dbPeople = [];
+  const isTestName = (v) => !v || /test|prueba|^pablo$|^marta$|^juan$|milton peralta/i.test(String(v).trim());
   try {
     const rows = q.all('SELECT national_manager, branch_manager, direct_leader FROM candidates');
     for (const r of rows) {
-      if (r.national_manager && !/test|prueba/i.test(r.national_manager)) dbNational.push(r.national_manager.toUpperCase());
-      if (r.branch_manager && !/test|prueba/i.test(r.branch_manager)) dbBranch.push(r.branch_manager.toUpperCase());
-      if (r.direct_leader && !/test|prueba/i.test(r.direct_leader)) dbLeaders.push(r.direct_leader.toUpperCase());
+      if (!isTestName(r.national_manager)) dbPeople.push(String(r.national_manager).toUpperCase());
+      if (!isTestName(r.branch_manager)) dbPeople.push(String(r.branch_manager).toUpperCase());
+      if (!isTestName(r.direct_leader)) dbPeople.push(String(r.direct_leader).toUpperCase());
+    }
+    const signers = q.all('SELECT name FROM signers');
+    for (const s of signers) {
+      if (!isTestName(s.name)) dbPeople.push(String(s.name).toUpperCase());
     }
   } catch {}
 
+  const unifiedActive = dedupList([
+    ...(DEFAULT_NOMINA.active_personnel || []),
+    ...DEFAULT_NOMINA.national_managers,
+    ...DEFAULT_NOMINA.branch_managers,
+    ...DEFAULT_NOMINA.direct_leaders,
+    ...(saved.active_personnel || []),
+    ...(saved.national_managers || []),
+    ...(saved.branch_managers || []),
+    ...(saved.direct_leaders || []),
+    ...dbPeople,
+  ].map((s) => String(s ?? '').toUpperCase()));
+
   return {
-    functions: dedupList([...DEFAULT_NOMINA.functions, ...(saved.functions || [])]),
-    sectors: dedupList([...DEFAULT_NOMINA.sectors, ...(saved.sectors || [])]),
-    national_managers: dedupList([...DEFAULT_NOMINA.national_managers, ...(saved.national_managers || []), ...dbNational]),
-    branch_managers: dedupList([...DEFAULT_NOMINA.branch_managers, ...(saved.branch_managers || []), ...dbBranch]),
-    direct_leaders: dedupList([...DEFAULT_NOMINA.direct_leaders, ...(saved.direct_leaders || []), ...dbLeaders]),
+    functions: dedupList([...DEFAULT_NOMINA.functions, ...(saved.functions || [])].map((s) => String(s ?? '').toUpperCase())),
+    sectors: dedupList([...DEFAULT_NOMINA.sectors, ...(saved.sectors || [])].map((s) => String(s ?? '').toUpperCase())),
+    active_personnel: unifiedActive,
+    national_managers: unifiedActive,
+    branch_managers: unifiedActive,
+    direct_leaders: unifiedActive,
   };
 }
 
@@ -419,9 +451,25 @@ export function suggestVaModality(areaOrSector = '') {
   return 'apoya';
 }
 
+/** Infiere el nivel de escala GSB correspondiente al puesto contratado (para alerta informativa en Apoya Resultados). */
+export function inferHiredLevel(jobFunction = '') {
+  const n = normKey(jobFunction);
+  if (!n) return '';
+  if (n.includes('PASANTE')) return 'pasante';
+  if (n.includes('GERENTE') || n.includes('DIRECTOR')) return 'gerente';
+  if (['LIDER', 'COORDINADOR', 'SUPERVISOR', 'JEFE', 'RESPONSABLE', 'COLIDER'].some((k) => n.includes(k))) return 'lider';
+  if (['ADMINISTRATIVO', 'ADMINISTRADOR', 'ANALISTA', 'ASISTENTE', 'AUXILIAR', 'CADETE', 'COMPRAS', 'CAPACITADOR', 'AUDITOR'].some((k) => n.includes(k))) {
+    return 'administrativo';
+  }
+  if (['TECNICO', 'MECANICO', 'OPERARIO', 'ELECTRICISTA', 'HERRERO', 'PINTOR', 'TORNERO', 'CHOFER', 'DEPOSITO', 'INGENIERO DE SERVICIO', 'DIBUJANTE'].some((k) => n.includes(k))) {
+    return 'tecnico';
+  }
+  return '';
+}
+
 /**
- * Calcula y valida el bloque de Valor Agregado Esperado (Observación 14).
- * Conserva el snapshot inicial si ya fue calculado o recalcula al editar la carátula.
+ * Calcula y valida el bloque de Valor Agregado Esperado (Observación 14 / Ajuste 03).
+ * Formato ejecutivo sin repetición: "USD XXX/mes — [Detalle del resultado esperado]"
  */
 export function computeValueAdded(rawVa, vaConfig = null) {
   const cfg = vaConfig || getVaConfig();
@@ -459,7 +507,7 @@ export function computeValueAdded(rawVa, vaConfig = null) {
   const valid = Boolean(modality && expectedResult && computedUsd > 0 && (modality === 'genera' || (freedLevel && hoursSaved > 0)));
   const formattedUsd = computedUsd > 0 ? computedUsd.toLocaleString('es-AR') : '0';
   const summaryText = valid
-    ? `Proyección inicial: USD ${formattedUsd}/mes (${expectedResult})`
+    ? `USD ${formattedUsd}/mes — ${expectedResult}`
     : '';
 
   return {

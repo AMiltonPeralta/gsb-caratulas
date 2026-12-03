@@ -21,7 +21,7 @@ export const GSB_SOURCES = [
   'Consultora',
   'Formulario QR',
   'Sucursal',
-  'Institutos Educativos',
+  'INSTITUTOS EDUCATIVOS',
   'Cesión',
 ];
 
@@ -135,7 +135,7 @@ export function parseSources(value) {
   if (!Array.isArray(raw)) return [];
   const mapped = raw.map((item) => {
     const s = String(item ?? '').trim();
-    if (/^pasant[ií]a$|^pasante$/i.test(s)) return 'Institutos Educativos';
+    if (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(s)) return 'INSTITUTOS EDUCATIVOS';
     return s;
   });
   return [...new Set(mapped.filter((item) => GSB_SOURCES.includes(item)))];
@@ -192,6 +192,18 @@ function text(value) {
   return String(value ?? '').trim();
 }
 
+function cleanVaText(raw) {
+  let s = text(raw);
+  if (!s) return '';
+  // Ajuste 03: eliminar repetición "Proyección inicial:" y convertir "(Detalle)" a "— Detalle"
+  s = s.replace(/^proyecci[oó]n\s+inicial\s*:\s*/i, '').trim();
+  const parenMatch = /^(USD\s+[\d.,]+\s*\/?\s*mes)\s*\(([\s\S]+)\)$/i.exec(s);
+  if (parenMatch) {
+    s = `${parenMatch[1]} — ${parenMatch[2].trim()}`;
+  }
+  return s;
+}
+
 /**
  * Normaliza los datos del candidato a los campos fijos de la carátula GSB.
  * Lo usan la vista de firma y el PDF para que ambos muestren lo mismo.
@@ -202,7 +214,7 @@ export function coverView(candidate) {
   const pasante = isPasanteRole(jobFunc);
   const rawGross = text(c.gross_salary || c.salary);
   const va = computeValueAdded(c.va_json);
-  const legacyVa = text(c.value_added);
+  const legacyVa = cleanVaText(c.value_added);
   const vaDisplay = va.valid
     ? va.summary_text
     : legacyVa
