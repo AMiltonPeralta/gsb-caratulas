@@ -371,7 +371,7 @@ export function getNomina() {
     }
   } catch {}
 
-  const unifiedActive = dedupList([
+  const basePeople = dedupList([
     ...(DEFAULT_NOMINA.active_personnel || []),
     ...DEFAULT_NOMINA.national_managers,
     ...DEFAULT_NOMINA.branch_managers,
@@ -380,8 +380,19 @@ export function getNomina() {
     ...(saved.national_managers || []),
     ...(saved.branch_managers || []),
     ...(saved.direct_leaders || []),
-    ...dbPeople,
   ].map((s) => String(s ?? '').toUpperCase()));
+
+  const tokenSig = (name) => normKey(name).split(/\s+/).filter(Boolean).sort().join('|');
+  const seenTokenSigs = new Set(basePeople.map(tokenSig));
+  const extraDbPeople = [];
+  for (const p of dbPeople) {
+    const sig = tokenSig(p);
+    if (!sig || seenTokenSigs.has(sig)) continue;
+    seenTokenSigs.add(sig);
+    extraDbPeople.push(p);
+  }
+
+  const unifiedActive = dedupList([...basePeople, ...extraDbPeople]);
 
   return {
     functions: dedupList([...DEFAULT_NOMINA.functions, ...(saved.functions || [])].map((s) => String(s ?? '').toUpperCase())),

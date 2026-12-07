@@ -730,7 +730,7 @@ button {
   margin-bottom: 16px;
   border: 1px solid var(--gsb-line);
   border-radius: 8px;
-  overflow: hidden;
+  overflow: visible;
   background: #fff;
 }
 
@@ -739,6 +739,7 @@ button {
   align-items: center;
   gap: 9px;
   padding: 10px 14px;
+  border-radius: 7px 7px 0 0;
   background: var(--gsb-red);
   color: #fff;
   font-size: 12.5px;

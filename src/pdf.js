@@ -946,7 +946,7 @@ function drawInterviewReport(layout, candidate) {
   const careerVal = [f.career || f.educationDetail || candidate.academic_degree, f.education].filter(Boolean).join(' · ') || '—';
   const gsbInfo = coverView(candidate);
   const rawSrc = f.source || gsbInfo.sources?.[0] || '';
-  const sourceVal = (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(rawSrc) ? 'INSTITUTOS EDUCATIVOS' : rawSrc) || '—';
+  const sourceVal = (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(rawSrc) ? 'Institutos Educativos' : rawSrc) || '—';
 
   const rawCh = String(f.childrenHas || f.children || '').trim();
   const childrenVal = /^si$|^sí$/i.test(rawCh)

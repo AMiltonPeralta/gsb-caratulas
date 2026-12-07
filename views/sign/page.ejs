@@ -210,7 +210,7 @@
           <div class="fact"><div class="fact__label">Sucursal</div><div class="fact__value"><%= f.branch || gsb.branch || '—' %></div></div>
           <div class="fact"><div class="fact__label">Sector / Área</div><div class="fact__value"><%= f.sector || gsb.sector || '—' %> · <%= f.area || gsb.area || '—' %></div></div>
           <div class="fact"><div class="fact__label">Entrevistador/es</div><div class="fact__value"><%= f.interviewer || '—' %></div></div>
-          <div class="fact"><div class="fact__label">Reclutamiento</div><div class="fact__value"><%= (/^pasant[ií]a$|^institutos\s+educativos$/i.test(f.source || '') ? 'INSTITUTOS EDUCATIVOS' : f.source) || (gsb.sources && gsb.sources[0]) || '—' %></div></div>
+          <div class="fact"><div class="fact__label">Reclutamiento</div><div class="fact__value"><%= (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(f.source || '') ? 'Institutos Educativos' : f.source) || (gsb.sources && gsb.sources[0]) || '—' %></div></div>
           <div class="fact"><div class="fact__label">Formación académica</div><div class="fact__value"><%= [f.career || candidate.academic_degree, f.education].filter(Boolean).join(' · ') || '—' %></div></div>
           <div class="fact"><div class="fact__label">Transporte / Traslado</div><div class="fact__value"><%= f.transport || '—' %> · <%= f.commute || '—' %></div></div>
           <div class="fact"><div class="fact__label">Pretensión / Disp.</div><div class="fact__value"><%= f.salary || '—' %> · <%= f.availability || '—' %></div></div>

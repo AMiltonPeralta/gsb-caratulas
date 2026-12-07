@@ -21,7 +21,7 @@ export const GSB_SOURCES = [
   'Consultora',
   'Formulario QR',
   'Sucursal',
-  'INSTITUTOS EDUCATIVOS',
+  'Institutos Educativos',
   'Cesión',
 ];
 
@@ -135,7 +135,7 @@ export function parseSources(value) {
   if (!Array.isArray(raw)) return [];
   const mapped = raw.map((item) => {
     const s = String(item ?? '').trim();
-    if (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(s)) return 'INSTITUTOS EDUCATIVOS';
+    if (/^pasant[ií]a$|^pasante$|^institutos\s+educativos$/i.test(s)) return 'Institutos Educativos';
     return s;
   });
   return [...new Set(mapped.filter((item) => GSB_SOURCES.includes(item)))];

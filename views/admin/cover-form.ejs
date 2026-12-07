@@ -174,6 +174,7 @@
             <label class="gsb-field__label" for="c-function">Función (nómina vigente)</label>
             <div class="gsb-combo" data-combo="functions">
               <input class="input" id="c-function" name="job_function" value="<%= gsb.job_function %>" maxlength="140" autocomplete="off" placeholder="Buscar o elegir función (ej.: PASANTE)...">
+              <button type="button" class="gsb-combo__toggle" tabindex="-1" aria-label="Desplegar opciones"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="gsb-combo__list" hidden></div>
             </div>
           </div>
@@ -183,6 +184,7 @@
             <label class="gsb-field__label" for="c-sector">Sector (nómina vigente)</label>
             <div class="gsb-combo" data-combo="sectors">
               <input class="input" id="c-sector" name="sector" value="<%= gsb.sector %>" maxlength="120" autocomplete="off" placeholder="Buscar o elegir sector...">
+              <button type="button" class="gsb-combo__toggle" tabindex="-1" aria-label="Desplegar opciones"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="gsb-combo__list" hidden></div>
             </div>
           </div>
@@ -191,6 +193,7 @@
             <label class="gsb-field__label" for="c-area">Área</label>
             <div class="gsb-combo" data-combo="areas">
               <input class="input" id="c-area" name="area" value="<%= gsb.area %>" maxlength="140" autocomplete="off" placeholder="Buscar o elegir área...">
+              <button type="button" class="gsb-combo__toggle" tabindex="-1" aria-label="Desplegar opciones"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="gsb-combo__list" hidden></div>
             </div>
           </div>
@@ -199,7 +202,8 @@
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-national">Responsable nacional (nómina)</label>
             <div class="gsb-combo" data-combo="national_managers">
-              <input class="input" id="c-national" name="national_manager" value="<%= gsb.national_manager %>" maxlength="140" autocomplete="off" placeholder="Buscar responsable nacional...">
+              <input class="input" id="c-national" name="national_manager" value="<%= gsb.national_manager %>" maxlength="140" autocomplete="off" placeholder="Seleccionar o buscar responsable nacional...">
+              <button type="button" class="gsb-combo__toggle" tabindex="-1" aria-label="Desplegar opciones"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="gsb-combo__list" hidden></div>
             </div>
           </div>
@@ -208,7 +212,8 @@
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-bmanager">Responsable sector / sucursal (nómina)</label>
             <div class="gsb-combo" data-combo="branch_managers">
-              <input class="input" id="c-bmanager" name="branch_manager" value="<%= gsb.branch_manager %>" maxlength="140" autocomplete="off" placeholder="Buscar responsable sector/sucursal...">
+              <input class="input" id="c-bmanager" name="branch_manager" value="<%= gsb.branch_manager %>" maxlength="140" autocomplete="off" placeholder="Seleccionar o buscar responsable sector/sucursal...">
+              <button type="button" class="gsb-combo__toggle" tabindex="-1" aria-label="Desplegar opciones"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="gsb-combo__list" hidden></div>
             </div>
           </div>
@@ -217,9 +222,14 @@
           <div class="gsb-field">
             <label class="gsb-field__label" for="c-leader">Líder / Tutor directo (nómina)</label>
             <div class="gsb-combo" data-combo="direct_leaders">
-              <input class="input" id="c-leader" name="direct_leader" value="<%= gsb.direct_leader %>" maxlength="140" autocomplete="off" placeholder="Buscar líder o tutor directo...">
+              <input class="input" id="c-leader" name="direct_leader" value="<%= gsb.direct_leader %>" maxlength="140" autocomplete="off" placeholder="Seleccionar o buscar líder o tutor directo...">
+              <button type="button" class="gsb-combo__toggle" tabindex="-1" aria-label="Desplegar opciones"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="gsb-combo__list" hidden></div>
             </div>
+          </div>
+
+          <div class="gsb-field" style="display:flex;align-items:flex-end;padding-bottom:6px">
+            <span class="hint" style="font-size:11.5px">Desplegá con la flecha ▾ para elegir de la nómina activa o escribí para filtrar · <a href="/admin/parametros#nom-pers">ampliar nómina vigente</a>.</span>
           </div>
         </div>
       </div>
@@ -267,6 +277,7 @@
             <label class="gsb-field__label" for="c-cct">Convenio (CCT)</label>
             <div class="gsb-combo" data-combo="convenios">
               <input class="input" id="c-cct" name="cct" value="<%= gsb.cct %>" maxlength="120" autocomplete="off" placeholder="Buscar convenio (ej.: COMERCIO, SMATA)...">
+              <button type="button" class="gsb-combo__toggle" tabindex="-1" aria-label="Desplegar opciones"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="gsb-combo__list" hidden></div>
             </div>
           </div>
@@ -276,6 +287,7 @@
             <label class="gsb-field__label" for="c-agreement">Categoría convenio</label>
             <div class="gsb-combo" data-combo="categorias">
               <input class="input" id="c-agreement" name="agreement_category" value="<%= gsb.agreement_category %>" maxlength="140" autocomplete="off" placeholder="Buscar categoría del convenio...">
+              <button type="button" class="gsb-combo__toggle" tabindex="-1" aria-label="Desplegar opciones"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="gsb-combo__list" hidden></div>
             </div>
           </div>
@@ -702,6 +714,22 @@ document.addEventListener('DOMContentLoaded', function() {
     const list = wrap.querySelector('.gsb-combo__list');
     if (!input || !list) return;
 
+    let toggleBtn = wrap.querySelector('.gsb-combo__toggle');
+    if (!toggleBtn) {
+      toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'gsb-combo__toggle';
+      toggleBtn.tabIndex = -1;
+      toggleBtn.setAttribute('aria-label', 'Desplegar opciones');
+      toggleBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      wrap.insertBefore(toggleBtn, list);
+    }
+
+    function closeList() {
+      list.hidden = true;
+      wrap.classList.remove('is-open');
+    }
+
     function render(filterText) {
       const qTokens = normSearch(filterText).split(/\s+/).filter(Boolean);
       const allOpts = getOptionsForCombo(type);
@@ -711,23 +739,38 @@ document.addEventListener('DOMContentLoaded', function() {
         return qTokens.every(function(tok) { return hay.includes(tok); });
       });
       if (!opts.length) {
-        list.hidden = true;
+        closeList();
         return;
       }
-      // Ajuste 01: sin límite ni paginación (.slice eliminado) para visualizar la totalidad de la nómina activa
-      const headerHtml = allOpts.length > 8
-        ? '<div class="gsb-combo__group">Mostrando ' + opts.length + ' de ' + allOpts.length + ' opciones</div>'
+      const curNorm = normSearch(input.value);
+      const headerHtml = allOpts.length > 0
+        ? '<div class="gsb-combo__group">' + (qTokens.length ? ('Coincidencias (' + opts.length + ' de ' + allOpts.length + ')') : ('Seleccionar de la lista (' + allOpts.length + ')')) + '</div>'
         : '';
       list.innerHTML = headerHtml + opts.map(function(o) {
         const escVal = o.value.replace(/"/g, '&quot;');
         const escConv = (o.convenio || '').replace(/"/g, '&quot;');
         const escLbl = o.label.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-        return '<button type="button" class="gsb-combo__item" data-val="' + escVal + '" data-conv="' + escConv + '">' + escLbl + '</button>';
+        const isSel = curNorm && normSearch(o.value) === curNorm;
+        return '<button type="button" class="gsb-combo__item' + (isSel ? ' is-selected' : '') + '" data-val="' + escVal + '" data-conv="' + escConv + '">' + escLbl + '</button>';
       }).join('');
       list.hidden = false;
+      wrap.classList.add('is-open');
     }
 
+    toggleBtn.addEventListener('mousedown', function(e) {
+      e.preventDefault();
+      if (!list.hidden) {
+        closeList();
+      } else {
+        input.focus();
+        render('');
+      }
+    });
+
     input.addEventListener('focus', function() { render(''); });
+    input.addEventListener('click', function() {
+      if (list.hidden) render('');
+    });
     input.addEventListener('input', function() {
       render(input.value);
       if (type === 'areas' || type === 'sectors') maybeAutoSuggestModality();
@@ -750,14 +793,14 @@ document.addEventListener('DOMContentLoaded', function() {
         const cctIn = document.getElementById('c-cct');
         if (cctIn && !cctIn.value.trim()) cctIn.value = btn.dataset.conv;
       }
-      list.hidden = true;
+      closeList();
       syncPasanteLogic();
       if (type === 'areas' || type === 'sectors') maybeAutoSuggestModality();
       triggerAutoSave();
     });
 
     input.addEventListener('blur', function() {
-      setTimeout(function() { list.hidden = true; }, 160);
+      setTimeout(closeList, 170);
     });
   });
 
